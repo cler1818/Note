@@ -1,0 +1,402 @@
+--- 修改前/程序/local_console.html
++++ 修改后/程序/local_console.html
+@@ -13,8 +13,8 @@
+ <article class=""><div class="op-title"><span class="number">02</span><h3>打开指定浏览器</h3></div>
+ <p class="op-description">打开论坛，保留窗口供手动操作。</p><div class="op-fields"><label for="openIds">浏览器编号</label><input id="openIds" data-enter-action="open" type="text" placeholder="例如 1.2.3、1,2,3 或 100-108" autocomplete="off" ></div>
+ <div class="op-extra"><fieldset><legend>打开选项</legend><div class="choice-options"><label><input id="smartOpenChoice" type="checkbox">智能打开并准备登录</label><label><input id="openFirstNine" type="checkbox" checked>每批 9 个</label></div></fieldset></div><div class="op-actions"><button data-action="open">打开输入编号</button></div><div class="op-note"></div></article>
+-<article><div class="op-title"><span class="number">03</span><h3>获取邀请链接</h3></div>
+-<p class="op-description">按所选范围获取完整邀请链接并上传到网站。</p><div class="op-fields"><div class="choice-options target-scope" role="radiogroup" aria-label="邀请获取范围"><label><input type="radio" name="invitesScope" value="targets" checked>用户名 / 浏览器编号</label><label><input type="radio" name="invitesScope" value="current">当前打开浏览器</label></div><input aria-label="用户名或浏览器编号" id="inviteTargets" data-enter-action="invites" type="text" placeholder="例如109,115或mukezi,hosur" autocomplete="off"></div><div class="op-extra"><fieldset><legend>上传方式</legend><div class="choice-options"><label><input type="radio" name="inviteUploadMode" value="replace" checked>替换邀请链接</label><label><input type="radio" name="inviteUploadMode" value="append">新增邀请链接</label></div></fieldset></div>
++<article class="invites-card"><div class="op-title"><span class="number">03</span><h3>获取邀请链接</h3></div>
++<p class="op-description">按所选范围获取完整邀请链接并上传到网站。</p><div class="op-fields"><div class="choice-options target-scope" role="radiogroup" aria-label="邀请获取范围"><label><input type="radio" name="invitesScope" value="targets" checked>用户名 / 浏览器编号</label><label><input type="radio" name="invitesScope" value="current">当前打开浏览器</label></div><input aria-label="用户名或浏览器编号" id="inviteTargets" data-enter-action="invites" type="text" placeholder="例如109,115或mukezi,hosur" autocomplete="off"></div><div class="op-extra"><fieldset><legend>上传方式</legend><div class="choice-options"><label><input type="radio" name="inviteUploadMode" value="replace" checked>替换邀请链接</label><label><input type="radio" name="inviteUploadMode" value="append">新增邀请链接</label></div></fieldset><fieldset><legend>上传成功后</legend><div class="choice-options"><label><input type="radio" name="invitesClose" value="close" checked>关闭浏览器</label><label><input type="radio" name="invitesClose" value="keep">保持打开</label></div></fieldset></div>
+ <div class="op-actions"><button data-action="invites">获取并上传邀请链接</button></div><div class="op-note"></div></article>
+ <article class="likes-card"><div class="op-title"><span class="number">04</span><h3>点赞</h3></div>
+ <p class="op-description">按所填账号分别计数；两栏填写时依次执行。</p><div class="op-fields"><label for="likeTargets">用户名 / 浏览器编号</label><input id="likeTargets" data-enter-action="likes" type="text" placeholder="例如 quie,vivia 或 100-108" autocomplete="off" ></div><div class="op-extra"><div class="like-counts"><label for="likeCount">被点赞数量<input id="likeCount" data-enter-action="likes" type="number" min="0" max="1000" placeholder="每个账号收到几次赞"></label><label for="givenLikeCount">给别人点赞数量<input id="givenLikeCount" data-enter-action="likes" type="number" min="0" max="1000" placeholder="每个账号给别人几次赞"></label></div></div>
+--- 修改前/程序/local_console.css
++++ 修改后/程序/local_console.css
+@@ -15,3 +15,7 @@
+ .choice-options{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}.choice-options label{margin:0;line-height:20px;gap:6px}.choice-options input{width:14px;height:14px;margin:0;flex:none}.operation-grid .op-actions{min-height:40px}.operation-grid .op-note>.batch-hint:first-child{margin-top:0;margin-bottom:0}
+ 
+ .target-scope.choice-options{gap:4px 12px;min-height:20px}.target-scope label{display:inline-flex;align-items:center;font-size:12px;color:var(--muted)}.op-fields>input:disabled{background:var(--soft);color:var(--muted);cursor:default}
++
++.operation-grid .invites-card{grid-template-rows:26px minmax(18px,auto) minmax(62px,auto) minmax(104px,auto) 40px minmax(0,auto)}
++.invites-card .op-extra{min-height:104px;display:flex;flex-direction:column;gap:8px}
++@media(min-width:681px){@supports(grid-template-rows:subgrid){.operation-grid .invites-card{grid-template-rows:subgrid}}}
+--- 修改前/程序/local_console.js
++++ 修改后/程序/local_console.js
+@@ -118,7 +118,7 @@
+   const request={action,ids,parallel:Number($('parallel').value),limit:Number($('limit').value),close_on_success:document.querySelector('input[name=captureClose]:checked').value==='close'};
+   if(['capture','capture-current','invites'].includes(action))request.only_current=onlyCurrent;
+   if(action==='create')request.count=count;
+-  if(action==='invites')request.upload_mode=document.querySelector('input[name=inviteUploadMode]:checked').value;
++  if(action==='invites'){request.upload_mode=document.querySelector('input[name=inviteUploadMode]:checked').value;request.close_on_success=document.querySelector('input[name=invitesClose]:checked').value==='close';}
+   if(action==='likes'){request.targets=targets;request.count=count;request.received_count=count;request.given_count=givenCount;}
+   if(['open','smart'].includes(action))request.first_nine=$('openFirstNine').checked;
+   const pending='正在启动：'+actionTitles[action]+'，请稍候…';
+--- 修改前/程序/local_console.py
++++ 修改后/程序/local_console.py
+@@ -169,8 +169,10 @@
+         request.update(targets=targets,remaining_text='',only_current=only_current)
+         mode=payload.get('upload_mode','replace')
+         if mode not in ('replace','append'):raise ValueError('邀请上传方式无效。')
+-        request['upload_mode']=mode
+-        args=(['--current-open-only'] if only_current else ['--targets',targets])+['--startup-parallel',str(parallel),'--batch',str(limit),'--upload-mode',mode]
++        close=payload.get('close_on_success',True)
++        if type(close) is not bool:raise ValueError('邀请关闭选择无效。')
++        request.update(upload_mode=mode,close_on_success=close)
++        args=(['--current-open-only'] if only_current else ['--targets',targets])+['--startup-parallel',str(parallel),'--batch',str(limit),'--upload-mode',mode,'--close-on-success' if close else '--keep-open']
+     elif action == 'likes':
+         from forum_likes import parse_targets, counts
+         targets = payload.get('targets', '')
+@@ -312,7 +314,7 @@
+     def state(self):
+         self.reap_finished()
+         self.refresh_online()
+-        if time.monotonic()-self.browser_at >= 5:
++        if time.monotonic()-self.browser_at >= 60:
+             self.refresh_browsers()
+         from daily_summary import read as daily_read
+         daily = daily_read(self.root)
+--- 修改前/程序/forum_invites.py
++++ 修改后/程序/forum_invites.py
+@@ -12,6 +12,7 @@
+ from capture_selection import parse_capture_targets
+ from forum_target_names import resolve_numbers
+ from site_sync import SiteSync
++from window_layout import slots_for_running, append_slot
+ 
+ def invitation_failure(message,trust_level=None):
+     message=str(message).strip()
+@@ -100,7 +101,7 @@
+         page.close()
+     return None
+ 
+-def fetch_one(app,number,slot,only_current=False):
++def fetch_one(app,number,slot,only_current=False,keep_until_upload=False):
+     row={'env_id':number,'ok':False};result={};began=time.monotonic();already_open=False
+     try:
+         browser=app.running_browsers().get(number) if hasattr(app,'running_browsers') else None
+@@ -119,7 +120,9 @@
+                     result=app.run_one(number,existing_port=port,normal_bounds=app.bounds_for_slot(slot)) or {}
+                 else:result=app.start_one(number,slot,preserve_browser=True,existing_port=port) or {}
+             else:app.log('邀请 env%d：直接复用已打开论坛页获取'%number)
+-        else:result=app.start_one(number,slot) or {}
++        else:
++            result=(app.start_one(number,slot,preserve_browser=True) if keep_until_upload else app.start_one(number,slot)) or {}
++        if port or result.get('port'):row['browser_port']=port or result['port']
+         row['reused_browser']=already_open
+         if not result.get('ok'):raise RuntimeError(result.get('note') or '浏览器或登录未就绪')
+         state=result.get('state') or {};user=str(state.get('sessionUser') or (state.get('health') or {}).get('user') or '').casefold()
+@@ -148,7 +151,8 @@
+         if result.get('cdp'):
+             try:result['cdp'].close()
+             except Exception as error:row['debug_close_error']=type(error).__name__
+-        if already_open or only_current:row.update(closed=False,kept_open=already_open)
++        if keep_until_upload:row.update(closed=False,kept_open=already_open or bool(result.get('port')),close_deferred=True)
++        elif already_open or only_current:row.update(closed=False,kept_open=already_open)
+         else:
+             try:row['closed']=app.stop(number)
+             except Exception as error:row.update(closed=False,browser_close_error=type(error).__name__)
+@@ -157,7 +161,7 @@
+     app.log('邀请 env%d：%s'%(number,(row.get('username','')+' '+row['link']) if row['ok'] else row.get('error','失败')))
+     return row
+ 
+-def main(argv=None,app=None):
++def main(argv=None,app=None,batch_ids=None):
+     parser=argparse.ArgumentParser(description='获取邀请链接并上传到账号页顶部的邀请列表')
+     targets=parser.add_mutually_exclusive_group(required=True)
+     targets.add_argument('--targets');targets.add_argument('--targets-env')
+@@ -165,11 +169,16 @@
+     parser.add_argument('--startup-parallel',type=int,choices=(1,2,3),default=3)
+     parser.add_argument('--batch',type=int,choices=range(1,10),default=9)
+     parser.add_argument('--upload-mode',choices=('replace','append'),default='replace',help='替换全部结果或新增链接并更新账号状态')
++    closing=parser.add_mutually_exclusive_group()
++    closing.add_argument('--close-on-success',dest='close_on_success',action='store_const',const=True,default=None,help='网站确认上传成功后关闭成功获取的浏览器')
++    closing.add_argument('--keep-open',dest='close_on_success',action='store_const',const=False,help='获取和上传后保持浏览器打开')
+     args=parser.parse_args(argv)
+     if app is None:import autorun as app
+     root=Path(app.APP_DIR)
+-    try:
+-        if args.current_open_only:
++    if args.close_on_success is not None and batch_ids is None:return run_upload_batches(args,app)
++    try:
++        if batch_ids is not None:ids=list(batch_ids)
++        elif args.current_open_only:
+             ids=sorted(app.running_browsers())
+             if not ids:
+                 app.log('当前没有打开的浏览器，未获取或上传邀请链接。')
+@@ -184,8 +193,10 @@
+     for round_number in range(1,4):
+         if not remaining or app._cancel_flag.is_set():break
+         app.log('获取邀请第%d轮：%s'%(round_number,','.join(map(str,remaining))))
++        positions=slots_for_running(app.running_browsers())
++        assigned={n:append_slot(positions,n) for n in remaining}
+         with concurrent.futures.ThreadPoolExecutor(max_workers=min(args.batch,args.startup_parallel)) as executor:
+-            futures={executor.submit(fetch_one,app,n,i%args.batch,only_current=args.current_open_only):n for i,n in enumerate(remaining)}
++            futures={executor.submit(fetch_one,app,n,assigned[n],only_current=args.current_open_only,keep_until_upload=args.close_on_success is not None):n for n in remaining}
+             for future in concurrent.futures.as_completed(futures):
+                 number=futures[future];row=future.result();row['rounds']=round_number;results[number]=row
+         skipped=[n for n in remaining if not results[n].get('ok') and not results[n].get('retryable',True)]
+@@ -207,10 +218,26 @@
+             receipt=client.upload_receipt(request_id)
+             if receipt.get('status')=='uploaded':uploaded=True;break
+             if app._cancel_flag.is_set():break
++    if uploaded and args.close_on_success:
++        for number in ids:
++            row=results.get(number,{})
++            if not row.get('ok'):continue
++            try:
++                current=app.running_browsers().get(number)
++                if not current:row.update(closed=True,kept_open=False)
++                elif row.get('browser_port') and current.get('debuggingPort')!=row['browser_port']:
++                    row['browser_close_error']='浏览器已重新打开，保留当前窗口'
++                else:row.update(closed=bool(app.stop(number)))
++            except Exception as error:row.update(closed=False,browser_close_error=type(error).__name__)
++            row['kept_open']=not row.get('closed',False)
++            if row['kept_open']:row.setdefault('browser_close_error','关闭未确认')
++            app.log('邀请 env%d：上传已确认，%s'%(number,'已关闭浏览器' if row.get('closed') else '关闭未确认，保留窗口'))
++    elif args.close_on_success is not None:
++        app.log('邀请浏览器%s'%('保持打开' if uploaded else '上传尚未确认，全部保留'))
+     path=root/'log'/'邀请链接结果.json';path.parent.mkdir(parents=True,exist_ok=True)
+     from daily_summary import atomic_write
+     atomic_write(path,json.dumps({'results':[results[n] for n in ids if n in results],'uploaded':uploaded,
+-        'invite_batch':batch,'website_result':receipt.get('invite_result')},ensure_ascii=False,indent=2))
++        'invite_batch':batch,'website_result':receipt.get('invite_result'),'close_on_success':args.close_on_success},ensure_ascii=False,indent=2))
+     failed=[n for n in ids if not results.get(n,{}).get('ok')]
+     verb='已用本次结果替换网站邀请列表' if args.upload_mode=='replace' else '已新增邀请链接并更新本次账号状态'
+     app.log('获取邀请结果：成功%d/%d 失败：%s；%s'%(len(items),len(ids),','.join(map(str,failed)) or '无',verb if uploaded else '已保留结果，上传尚未确认'))
+@@ -225,7 +252,54 @@
+     for row in sorted(missing,key=lambda r:r['env_id']):
+         app.log('+%d / %s / %s'%(row['env_id'],row.get('username') or '未确认',row['reason']))
+     app.log('【邀请链接最终汇总结束】')
+-    return 0 if not failed and uploaded else 1
++    return 0 if not failed and uploaded and not any(row.get("browser_close_error") for row in results.values()) else 1
++
++
++def run_upload_batches(args,app):
++    """Keep each batch open until its upload receipt; respect the existing total limit."""
++    root=Path(app.APP_DIR)
++    try:
++        initial=app.running_browsers()
++        text=os.environ.get(args.targets_env,'') if args.targets_env else args.targets
++        ids=sorted(initial) if args.current_open_only else select_targets(root,app.list_envs(),text,app.log)
++    except (ValueError,RuntimeError,OSError) as error:
++        app.log('邀请目标或浏览器读取失败：'+str(error));return 1
++    if not ids:app.log('当前没有打开的浏览器，未获取或上传邀请链接。');return 0
++    pending=list(ids);results={};batches=[];last={};stop_reason='';all_uploaded=True
++    while pending and not app._cancel_flag.is_set():
++        try:running=app.running_browsers()
++        except Exception as error:stop_reason='浏览器接口失联：'+type(error).__name__;break
++        opened=[n for n in pending if n in running][:args.batch]
++        room=max(0,args.batch-len(running))
++        closed=[n for n in pending if n not in running][:min(room,args.batch-len(opened))]
++        selected=pending[:args.batch] if args.current_open_only else opened+closed
++        if not selected:
++            stop_reason='已打开浏览器达到总上限%d个；保留窗口，剩余编号未启动'%args.batch;break
++        app.log('【邀请第%d批】%s；总上限%d个'%(len(batches)+1,','.join(map(str,selected)),args.batch))
++        mode=args.upload_mode if not batches else 'append'
++        options=(['--current-open-only'] if args.current_open_only else ['--targets',','.join(map(str,selected))])+[
++            '--startup-parallel',str(args.startup_parallel),'--batch',str(args.batch),'--upload-mode',mode,
++            '--close-on-success' if args.close_on_success else '--keep-open']
++        code=main(options,app,batch_ids=selected)
++        path=root/'log'/'邀请链接结果.json'
++        last=json.loads(path.read_text(encoding='utf-8'))
++        rows={row['env_id']:row for row in last['results']};results.update(rows)
++        batches.append({'numbers':selected,'uploaded':last['uploaded'],'exit_code':code})
++        pending=[n for n in pending if n not in rows]
++        if not last['uploaded']:
++            all_uploaded=False;stop_reason='本批上传尚未确认，保留浏览器，未启动后续编号';break
++    if pending and not stop_reason:stop_reason='任务已停止，剩余编号未开始'
++    for n in pending:results[n]={'env_id':n,'ok':False,'not_started':True,'error':stop_reason,'reason':stop_reason,'retryable':False}
++    if stop_reason:app.log(stop_reason)
++    failed=[n for n in ids if not results.get(n,{}).get('ok')]
++    from daily_summary import atomic_write
++    path=root/'log'/'邀请链接结果.json';path.parent.mkdir(parents=True,exist_ok=True)
++    atomic_write(path,json.dumps(dict(last,results=[results[n] for n in ids if n in results],
++        uploaded=all_uploaded and bool(batches),batches=batches,not_started_numbers=pending,
++        close_on_success=args.close_on_success,stop_reason=stop_reason),ensure_ascii=False,indent=2))
++    app.log('获取邀请结果：成功%d/%d 失败：%s；%s'%(len(ids)-len(failed),len(ids),','.join(map(str,failed)) or '无',
++        '全部已确认上传' if all_uploaded and batches else '保留结果，上传尚未确认'))
++    return 0 if not failed and all_uploaded and batches and all(batch['exit_code']==0 for batch in batches) and not app._cancel_flag.is_set() else 1
+ 
+ if __name__=='__main__':
+     from run_guard import run_guard
+--- 修改前/程序/autorun.py
++++ 修改后/程序/autorun.py
+@@ -320,7 +320,11 @@
+             env_id = pending[0]
+             if env_id not in running and len(set(running) | set(self.reserved)) >= self.limit:
+                 return None
+-            slot = next(i for i in range(self.limit) if i not in self.reserved.values())
++            # Window position is independent of the concurrency limit.
++            # Read current bounds before assigning a place after open windows.
++            positions = slots_for_running(running)
++            positions.update(self.reserved)
++            slot = append_slot(positions, env_id)
+             self.reserved[env_id] = slot
+             return env_id, slot
+ 
+--- 修改前/网站/account_details.html
++++ 修改后/网站/account_details.html
+@@ -73,13 +73,29 @@
+ #acctd-toast{position:fixed;right:20px;bottom:20px;z-index:99;background:var(--text);color:var(--panel);padding:9px 13px;border-radius:6px;font-size:11px;box-shadow:0 4px 18px #0002;max-width:calc(100vw - 40px)}
+ #p-details [hidden],.acctd-dialog [hidden],#acctd-toast[hidden]{display:none!important}
+ @media(max-width:720px){#p-details .acctd-top{align-items:flex-start}#p-details .acctd-hint{display:block;margin:3px 0 0}#p-details #acctd-search{width:200px}#p-details .acctd-match{margin-left:0}.acctd-dialog .acctd-edit-grid{grid-template-columns:1fr}}
++
++#acctd-importDialog{width:min(1140px,calc(100vw - 28px))}
++#acctd-importDialog select{font:12px var(--sans);background:var(--field);color:var(--text);border:1px solid var(--line-strong);border-radius:5px;padding:5px;max-width:100%}
++#acctd-importDialog .acctd-import-options{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:11px;margin:9px 0}
++#acctd-importDialog .acctd-import-options label{display:flex;gap:6px;align-items:center}
++#acctd-importDialog input[type=checkbox]{width:14px;margin:0}
++#acctd-importDialog .acctd-import-scroll{overflow:auto;max-height:330px;border:1px solid var(--line);margin-top:10px}
++#acctd-importDialog table{width:100%;min-width:1100px;font-size:11px;border-collapse:collapse;table-layout:fixed}
++#acctd-importDialog th,#acctd-importDialog td{padding:5px;text-align:left;border-bottom:1px solid var(--line)}
++#acctd-importDialog th:first-child,#acctd-importDialog td:first-child{width:35px}
++#acctd-importDialog th:nth-child(2){width:68px}
++#acctd-importDialog th:nth-child(3){width:160px}
++#acctd-importDialog th:nth-child(6){width:165px}
++#acctd-importDialog td input{font-size:11px;padding:5px;min-width:0}
++#acctd-importSummary{font-size:11px;color:var(--muted);margin-top:9px;line-height:1.7}
+ </style>
+ <section class="pane" id="p-details"><div class="acctd-panel">
+-  <div class="acctd-top"><p class="acctd-title">账号详情<span id="acctd-totalCount" class="acctd-total"></span><span class="acctd-hint">双击行编辑</span></p><div class="acctd-tools"><span id="acctd-savedState" class="acctd-saved">已载入网页资料</span><button type="button" class="acctd-btn" id="acctd-undoDelete" hidden>撤销删除</button><button type="button" class="acctd-btn" id="acctd-addRow">新增行</button><button type="button" class="acctd-btn primary" id="acctd-syncPreview">同步 GitHub</button></div></div>
++  <div class="acctd-top"><p class="acctd-title">账号详情<span id="acctd-totalCount" class="acctd-total"></span><span class="acctd-hint">双击行编辑</span></p><div class="acctd-tools"><span id="acctd-savedState" class="acctd-saved">已载入网页资料</span><button type="button" class="acctd-btn" id="acctd-undoDelete" hidden>撤销删除</button><button type="button" class="acctd-btn" id="acctd-importOpen">粘贴导入</button><button type="button" class="acctd-btn" id="acctd-addRow">新增行</button><button type="button" class="acctd-btn primary" id="acctd-syncPreview">同步 GitHub</button></div></div>
+   <div class="acctd-filters"><label class="acctd-search-label" for="acctd-search">搜索账号<input type="search" id="acctd-search" placeholder="编号 / 邮箱 / 用户名 / GitHub / 备注"></label><label class="acctd-check"><input type="checkbox" id="acctd-showSecrets" checked>显示密码</label><button type="button" class="acctd-btn" id="acctd-clearFilters">清除筛选</button><span class="acctd-match" id="acctd-matchStatus"></span></div>
+   <div class="acctd-table-wrap" id="acctd-tableWrap"><table class="acctd-table" aria-label="账号详情表格"><colgroup><col class="acctd-number"><col class="acctd-email"><col class="acctd-username"><col class="acctd-password"><col class="acctd-registered"><col class="acctd-github"><col class="acctd-pop"><col class="acctd-notes"><col class="acctd-actions"></colgroup><thead><tr><th>编号</th><th>邮箱</th><th>用户名</th><th>密码</th><th>注册日期</th><th>github账号</th><th>POP密码</th><th>备注</th><th>操作</th></tr></thead><tbody id="acctd-accountRows"></tbody></table><div id="acctd-emptyState" class="acctd-empty-state" hidden>没有找到符合条件的账号</div></div>
+   <div class="acctd-bottom" id="acctd-rangeText"></div>
+ </div></section>
+ <dialog class="acctd-dialog" id="acctd-editDialog"><form id="acctd-editForm" method="post"><h2 id="acctd-editTitle">编辑账号详情</h2><p>保存后，账号信息与账号详情会同时更新。</p><div class="acctd-number-text" id="acctd-editNumber"></div><fieldset id="acctd-editFields"><div class="acctd-edit-grid"><label>邮箱<input name="email" type="email"></label><label>用户名<input name="username" autocomplete="off"></label><label>密码<input name="password" autocomplete="off"></label><label>注册日期<input name="registered" type="text" placeholder="保留原日期格式"></label><label>github账号<input name="github" autocomplete="off"></label><label>POP密码<input name="pop" autocomplete="off"></label><label class="acctd-notes-label">备注<textarea name="notes" rows="2"></textarea></label></div></fieldset><div class="acctd-error" id="acctd-formError" role="alert"></div><div class="acctd-modal-actions"><button class="acctd-btn" type="button" id="acctd-closeEdit">取消</button><button class="acctd-btn primary" id="acctd-submitEdit" type="submit">保存修改</button></div></form></dialog>
+ <dialog class="acctd-dialog" id="acctd-syncDialog"><h2>GitHub 同步预览</h2><p>用户名和密码同步到 username.txt；其他资料保存在网页。删除行在 GitHub 留空，后续编号不变。</p><div class="acctd-sync-summary" id="acctd-syncSummary"></div><div class="acctd-sync-diff" id="acctd-syncDiff"></div><div class="acctd-sync-status" id="acctd-syncStatus" role="status"></div><details><summary>查看 username.txt 内容</summary><textarea id="acctd-syncFileText" readonly aria-label="待同步文件内容"></textarea><button class="acctd-btn" id="acctd-copySyncFile">复制文件内容</button></details><div class="acctd-error" id="acctd-syncError" role="alert"></div><div class="acctd-modal-actions"><button class="acctd-btn" id="acctd-closeSync">关闭</button><button class="acctd-btn" id="acctd-exportAll">导出完整资料</button><button class="acctd-btn" id="acctd-exportUsername">导出 username.txt</button><button class="acctd-btn primary" id="acctd-confirmSync" disabled>确认同步</button></div></dialog>
++<dialog class="acctd-dialog" id="acctd-importDialog"><h2>按编号粘贴导入</h2><p>支持“邮箱、用户名、密码、注册时间、编号、状态、个人主页、GitHub账号、POP密码”和不含 GitHub 账号的格式。每行一个账号，按编号更新已有资料；新增编号接在末尾。识别后可以调整编号和字段。</p><fieldset id="acctd-importFields"><textarea id="acctd-importText" rows="5" aria-label="待导入账号文本" placeholder="粘贴从表格复制的账号文本，也支持带 +编号 的文本"></textarea><div class="acctd-import-options"><label>尾部字段<select id="acctd-importTail"><option value="auto">自动：一列 POP，两列 GitHub + POP</option><option value="github-pop">GitHub + POP 密码</option><option value="pop">仅 POP 密码</option><option value="github">仅 GitHub 账号</option></select></label><label><input type="checkbox" id="acctd-importSecrets">显示识别后的密码</label><button type="button" class="acctd-btn" id="acctd-importParse">识别并预览</button></div><div id="acctd-importPreview" hidden><div id="acctd-importSummary"></div><div class="acctd-import-scroll"><table aria-label="账号导入预览"><thead><tr><th>选择</th><th>编号</th><th>邮箱</th><th>用户名</th><th>密码</th><th>注册日期</th><th>GitHub账号</th><th>POP密码</th><th>备注</th><th>操作</th></tr></thead><tbody id="acctd-importRows"></tbody></table></div></div></fieldset><div id="acctd-importError" class="acctd-error" role="alert"></div><div class="acctd-modal-actions"><button type="button" class="acctd-btn" id="acctd-importClose">取消</button><button type="button" class="acctd-btn primary" id="acctd-applyImport" disabled>按编号保存所选行</button></div></dialog>
+ <div role="status" id="acctd-toast" hidden></div><script id="acctd-initialData" type="application/json">__ACCOUNT_DETAILS_DATA__</script>
+--- 修改前/网站/account_details.js
++++ 修改后/网站/account_details.js
+@@ -20,9 +20,11 @@
+   }
+   function setBusy(value) {
+     busy = value;
+-    for (const selector of ['#acctd-addRow', '#acctd-undoDelete', '#acctd-syncPreview', '#acctd-closeEdit', '#acctd-submitEdit', '#acctd-closeSync']) $(selector).disabled = value;
++    for (const selector of ['#acctd-addRow', '#acctd-undoDelete', '#acctd-syncPreview', '#acctd-closeEdit', '#acctd-submitEdit', '#acctd-closeSync', '#acctd-importOpen', '#acctd-importClose', '#acctd-importParse', '#acctd-applyImport']) $(selector).disabled = value;
+     $('#acctd-editFields').disabled = value;
++    $('#acctd-importFields').disabled = value;
+     document.querySelectorAll('#acctd-accountRows .acctd-delete').forEach(button => { button.disabled = value; });
++    $('#acctd-applyImport').disabled = value || !importRows.length || $('#acctd-importError').dataset.parseInvalid === 'true';
+   }
+   function changes() {
+     return accounts.filter((row, index) => !samePair(baseline[index], row));
+@@ -90,6 +92,116 @@
+     const result = await api('save', {accounts:rows, revision});
+     accept(result);
+   }
++  function parseImportText(text, tailMode='auto') {
++    const parsed=[], errors=[];
++    for (const [index, raw] of text.split(/\r?\n/).entries()) {
++      if (!raw.trim()) continue;
++      try {
++        let line=raw.trim().replace(/\[([^\]]*)\]\(([^)]+)\)/g, (_,label,url)=>url.startsWith('mailto:')?url.slice(7):url);
++        const prefix=line.match(/^\+?(\d+)\s*编号(?:的)?\s*[:：]\s*/);
++        if (prefix) line=line.slice(prefix[0].length);
++        const cells=line.includes('\t')?line.split('\t').map(s=>s.trim()):(line.match(/\d{4}[/-]\d{1,2}[/-]\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2})?|\S+/g)||[]);
++        const [email,username,password,registered,numberText]=cells;
++        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email||'')) throw Error('未识别邮箱，请保留原来的列顺序');
++        if (!username || !password) throw Error('用户名或密码缺失');
++        if (!/^\d{4}[/-]\d{1,2}[/-]\d{1,2}(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/.test(registered||'')) throw Error('注册日期格式未识别');
++        const number=Number(numberText);
++        if (!/^\d+$/.test(numberText||'') || !Number.isInteger(number) || number<1 || number>999) throw Error('编号需为 1—999');
++        if (prefix && Number(prefix[1])!==number) throw Error('行首编号与文本中的编号不一致');
++        const urlIndex=cells.findIndex((cell,i)=>i>=5&&/^https:\/\/linux\.do\/u\//i.test(cell));
++        if (urlIndex<0) throw Error('未识别论坛个人主页链接');
++        const profile=cells[urlIndex].match(/^https:\/\/linux\.do\/u\/([^/?#]+)(?:[/?#].*)?$/i);
++        if (!profile || decodeURIComponent(profile[1]).toLowerCase()!==username.toLowerCase()) throw Error('个人主页用户名与用户名列不一致');
++        const tail=cells.slice(urlIndex+1).filter(Boolean), data={email,username,password,registered};
++        const mode=tailMode==='auto'?(tail.length===2?'github-pop':tail.length===1?'pop':'none'):tailMode;
++        if (mode==='github-pop') {
++          if (tail.length!==2) throw Error('GitHub + POP 格式需要两个尾部字段');
++          [data.github,data.pop]=tail;
++        } else if (mode==='pop' || mode==='github') {
++          if (tail.length!==1) throw Error('该尾部格式需要一个字段');
++          data[mode]=tail[0];
++        } else if (tail.length) throw Error('尾部字段数量未识别，请选择格式或整理文本');
++        parsed.push({number,data,line:index+1});
++      } catch (error) { errors.push('第 '+(index+1)+' 行：'+error.message); }
++    }
++    return {parsed,errors};
++  }
++  function mergeImportRows(original,updates) {
++    const rows=structuredClone(original), seen=new Set();
++    if (!updates.length) throw Error('请至少选择一行');
++    for (const item of updates) {
++      if (!Number.isInteger(item.number)||item.number<1||item.number>999) throw Error('编号需为 1—999');
++      if (seen.has(item.number)) throw Error('编号 '+item.number+' 重复，请检查');
++      seen.add(item.number);
++    }
++    for (const item of [...updates].sort((a,b)=>a.number-b.number)) {
++      if (item.number>rows.length+1) throw Error('新增编号必须接在现有 '+rows.length+' 行之后，请先补齐中间编号');
++      const previous=rows[item.number-1]||{number:item.number,...Object.fromEntries(fields.map(key=>[key,'']))};
++      const next={...previous,...item.data,number:item.number};
++      if (next.username && next.password) delete next.deleted;
++      if (item.number>rows.length) rows.push(next); else rows[item.number-1]=next;
++    }
++    return rows;
++  }
++  let importRows=[];
++  function showImportPreview() {
++    const result=parseImportText($('#acctd-importText').value,$('#acctd-importTail').value);
++    importRows=result.parsed;
++    $('#acctd-importError').textContent=result.errors.join('；');
++    $('#acctd-importError').dataset.parseInvalid=String(!!result.errors.length);
++    $('#acctd-importSummary').textContent='识别到 '+importRows.length+' 行。编号和字段均可调整；空白的未识别字段保留原值。';
++    $('#acctd-importRows').innerHTML=importRows.map((item,index)=>{
++      const previous=accounts[item.number-1];
++      const status=!previous?'新增':previous.deleted?'恢复删除行':'更新已有行';
++      return '<tr data-import-index="'+index+'"><td><input type="checkbox" data-import-selected checked aria-label="选择第 '+item.line+' 行"></td><td><input type="number" data-import-number min="1" max="999" value="'+item.number+'" aria-label="目标编号"></td>'+fields.map(field=>{
++        const secret=field==='password'||field==='pop';
++        return '<td><input data-import-field="'+field+'" type="'+(secret&&!$('#acctd-importSecrets').checked?'password':'text')+'" value="'+esc(item.data[field]||'')+'" placeholder="'+(field in item.data?'':'保留原值')+'" aria-label="'+labels[field]+'" autocomplete="off"></td>';
++      }).join('')+'<td>'+status+'</td></tr>';
++    }).join('');
++    $('#acctd-importPreview').hidden=!importRows.length;
++    $('#acctd-applyImport').disabled=!!result.errors.length||!importRows.length||busy;
++  }
++  $('#acctd-importOpen').addEventListener('click',()=>{
++    if (busy) return;
++    $('#acctd-importDialog').showModal();$('#acctd-importText').focus();
++  });
++  $('#acctd-importParse').addEventListener('click',showImportPreview);
++  $('#acctd-importText').addEventListener('input',()=>{
++    importRows=[];$('#acctd-importPreview').hidden=true;$('#acctd-applyImport').disabled=true;$('#acctd-importError').textContent='';
++  });
++  $('#acctd-importTail').addEventListener('change',()=>{if ($('#acctd-importText').value.trim()) showImportPreview();});
++  $('#acctd-importSecrets').addEventListener('change',()=>{
++    document.querySelectorAll('#acctd-importRows [data-import-field="password"],#acctd-importRows [data-import-field="pop"]').forEach(input=>input.type=$('#acctd-importSecrets').checked?'text':'password');
++  });
++  $('#acctd-importClose').addEventListener('click',()=>{if (!busy) $('#acctd-importDialog').close();});
++  $('#acctd-importDialog').addEventListener('cancel',event=>{if (busy) event.preventDefault();});
++  $('#acctd-importDialog').addEventListener('close',()=>{
++    $('#acctd-importText').value='';$('#acctd-importRows').replaceChildren();importRows=[];
++    $('#acctd-importPreview').hidden=true;$('#acctd-applyImport').disabled=true;$('#acctd-importError').textContent='';
++  });
++  $('#acctd-applyImport').addEventListener('click',async()=>{
++    if (busy||!importRows.length) return;
++    const updates=[];
++    try {
++      document.querySelectorAll('#acctd-importRows tr').forEach(row=>{
++        if (!row.querySelector('[data-import-selected]').checked) return;
++        const item=importRows[Number(row.dataset.importIndex)],data={};
++        row.querySelectorAll('[data-import-field]').forEach(input=>{
++          const key=input.dataset.importField;
++          if (key in item.data || input.value!=='') data[key]=input.value;
++        });
++        updates.push({number:Number(row.querySelector('[data-import-number]').value),data});
++      });
++      const rows=mergeImportRows(accounts,updates),error=validate(rows);
++      if (error) throw Error(error);
++      setBusy(true);
++      await save(rows);
++      for (let i=deletedRows.length-1;i>=0;i--) if (updates.some(item=>item.number===deletedRows[i].number)) deletedRows.splice(i,1);
++      $('#acctd-importDialog').close();render();toast('已按编号保存 '+updates.length+' 行；用户名和密码可继续点“同步 GitHub”');
++    } catch (error) { $('#acctd-importError').textContent=error.message; }
++    finally {setBusy(false);render();}
++  });
++
+   function newNumber() {
+     return accounts.find(row => row.deleted)?.number || accounts.length + 1;
+   }

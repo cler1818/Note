@@ -1,0 +1,101 @@
+<style>
+#p-details,.acctd-dialog,#acctd-toast{--acctd-accent:var(--left);font-family:var(--sans);color:var(--text)}
+#p-details *, .acctd-dialog *, #acctd-toast *{box-sizing:border-box}
+#p-details .acctd-panel{background:var(--panel)}
+#p-details .acctd-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 9px}
+#p-details .acctd-title{margin:0;font-size:12px;font-weight:500}
+#p-details .acctd-total{margin-left:8px;font-size:11px;font-weight:400;color:var(--muted)}
+#p-details .acctd-hint{margin-left:12px;color:var(--muted);font-size:11px;font-weight:400}
+#p-details .acctd-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#p-details .acctd-saved{font-size:10px;color:var(--muted)}
+#p-details .acctd-btn,.acctd-dialog .acctd-btn{font:11px var(--sans);line-height:18px;min-height:27px;padding:3px 9px;border:1px solid var(--line-strong);border-radius:5px;background:var(--panel);color:var(--text);cursor:pointer;white-space:nowrap}
+#p-details .acctd-btn:hover,.acctd-dialog .acctd-btn:hover{color:var(--acctd-accent);border-color:var(--acctd-accent)}
+#p-details .acctd-btn.primary,.acctd-dialog .acctd-btn.primary{background:var(--acctd-accent);border-color:var(--acctd-accent);color:var(--panel)}
+#p-details .acctd-btn:disabled,.acctd-dialog .acctd-btn:disabled{opacity:.5;cursor:default}
+#p-details .acctd-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px;font-size:11px}
+#p-details .acctd-search-label{display:flex;align-items:center;gap:7px;white-space:nowrap}
+#p-details #acctd-search{width:270px;max-width:100%;height:27px;padding:3px 8px;border:1px solid var(--line-strong);border-radius:5px;color:var(--text);background:var(--field);font:11px var(--sans);outline:none}
+#p-details #acctd-search:focus{border-color:var(--acctd-accent)}
+#p-details .acctd-check{display:flex;align-items:center;gap:5px;white-space:nowrap;color:var(--muted)}
+#p-details .acctd-check input{width:12px;height:12px;margin:0;accent-color:var(--acctd-accent)}
+#p-details .acctd-match{font-size:10px;color:var(--muted);margin-left:auto}
+#p-details .acctd-table-wrap{width:100%;overflow-x:auto;max-height:none;min-height:0;border-top:1px solid var(--line)}
+#p-details .acctd-table{width:100%;min-width:660px;table-layout:fixed;border-collapse:collapse;border-spacing:0;font-size:11px;margin:0}
+#p-details .acctd-table col.acctd-number{width:44px}
+#p-details .acctd-table col.acctd-email{width:21%}
+#p-details .acctd-table col.acctd-username{width:74px}
+#p-details .acctd-table col.acctd-password{width:12%}
+#p-details .acctd-table col.acctd-registered{width:84px}
+#p-details .acctd-table col.acctd-github{width:12%}
+#p-details .acctd-table col.acctd-pop{width:13%}
+#p-details .acctd-table col.acctd-actions{width:42px}
+#p-details .acctd-table th{padding:6px 7px;font-size:11px;font-weight:500;text-align:left;color:var(--muted);background:var(--field);border-bottom:1px solid var(--line-strong);white-space:nowrap;position:static}
+#p-details .acctd-table td{height:27px;padding:3px 7px;line-height:20px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;font-weight:400}
+#p-details .acctd-table th:first-child,#p-details .acctd-table td:first-child{padding-left:4px;padding-right:4px;text-align:center;font-weight:400;white-space:nowrap;font-variant-numeric:tabular-nums}
+#p-details .acctd-table td:first-child{color:var(--acctd-accent)}
+#p-details .acctd-table tbody tr:hover{background:var(--field)}
+#p-details .acctd-table tbody tr:focus-visible{outline:1px solid var(--acctd-accent);outline-offset:-1px}
+#p-details .acctd-value{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
+#p-details .acctd-secret,#p-details .acctd-date{font:10.5px var(--mono);line-height:20px}
+#p-details .acctd-empty{color:var(--muted)}
+#p-details .acctd-table th:last-child,#p-details .acctd-table td:last-child{text-align:center;padding-left:2px;padding-right:2px}
+#p-details .acctd-delete{border:0;border-radius:3px;color:var(--muted);background:none;padding:1px 3px;font:10px var(--sans);cursor:pointer;line-height:18px}
+#p-details .acctd-delete:hover{color:#d44f55;background:var(--field)}
+#p-details .acctd-delete:disabled{opacity:.5;cursor:default}
+#p-details .acctd-bottom{padding:8px 0;font-size:10px;color:var(--muted)}
+#p-details .acctd-empty-state{padding:25px;text-align:center;color:var(--muted);font-size:12px}
+.acctd-dialog{border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);width:min(640px,calc(100vw - 28px));max-height:90vh;overflow:auto;padding:20px;box-shadow:0 15px 70px #0003}
+.acctd-dialog::backdrop{background:#111a2c70}
+.acctd-dialog h2{margin:0 0 6px;font-size:16px;font-weight:600}
+.acctd-dialog p{margin:0 0 12px;color:var(--muted);font-size:11px;line-height:1.7}
+.acctd-dialog .acctd-number-text{margin-bottom:12px;font-size:11px;color:var(--acctd-accent)}
+.acctd-dialog fieldset{border:0;padding:0;margin:0;min-width:0}
+.acctd-dialog .acctd-edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.acctd-dialog .acctd-edit-grid label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--muted)}
+.acctd-dialog input,.acctd-dialog textarea{width:100%;min-width:0;background:var(--field);color:var(--text);border:1px solid var(--line-strong);border-radius:5px;padding:7px 8px;font:12px var(--sans);outline:none}
+.acctd-dialog input:focus,.acctd-dialog textarea:focus{border-color:var(--acctd-accent)}
+.acctd-dialog .acctd-notes-label{grid-column:1/-1}
+.acctd-dialog textarea{resize:vertical}
+.acctd-dialog .acctd-modal-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;margin-top:14px}
+.acctd-dialog .acctd-error{font-size:11px;color:#d44f55;margin-top:10px;line-height:1.7}
+.acctd-dialog .acctd-error:empty{display:none}
+.acctd-dialog .acctd-sync-summary{font-size:11px;line-height:1.8;border:1px solid var(--line);border-radius:5px;background:var(--field);padding:9px 11px}
+.acctd-dialog .acctd-sync-diff{margin-top:10px;max-height:210px;overflow:auto;border:1px solid var(--line);border-radius:5px;font-size:11px}
+.acctd-dialog .acctd-diff-row{padding:8px 11px;border-bottom:1px solid var(--line);line-height:1.7}
+.acctd-dialog .acctd-diff-row:last-child{border-bottom:0}
+.acctd-dialog .acctd-diff-row strong{font-weight:500;color:var(--acctd-accent)}
+.acctd-dialog .acctd-before{color:var(--muted);font-family:var(--mono)}
+.acctd-dialog .acctd-after{color:var(--success);font-family:var(--mono)}
+.acctd-dialog .acctd-sync-status{margin-top:10px;font-size:11px;line-height:1.7;color:var(--muted)}
+.acctd-dialog details{margin-top:10px;font-size:11px}
+.acctd-dialog summary{cursor:pointer}
+.acctd-dialog #acctd-syncFileText{height:160px;margin:8px 0;font:10.5px var(--mono)}
+#acctd-toast{position:fixed;right:20px;bottom:20px;z-index:99;background:var(--text);color:var(--panel);padding:9px 13px;border-radius:6px;font-size:11px;box-shadow:0 4px 18px #0002;max-width:calc(100vw - 40px)}
+#p-details [hidden],.acctd-dialog [hidden],#acctd-toast[hidden]{display:none!important}
+@media(max-width:720px){#p-details .acctd-top{align-items:flex-start}#p-details .acctd-hint{display:block;margin:3px 0 0}#p-details #acctd-search{width:200px}#p-details .acctd-match{margin-left:0}.acctd-dialog .acctd-edit-grid{grid-template-columns:1fr}}
+
+#acctd-importDialog{width:min(1140px,calc(100vw - 28px))}
+#acctd-importDialog select{font:12px var(--sans);background:var(--field);color:var(--text);border:1px solid var(--line-strong);border-radius:5px;padding:5px;max-width:100%}
+#acctd-importDialog .acctd-import-options{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:11px;margin:9px 0}
+#acctd-importDialog .acctd-import-options label{display:flex;gap:6px;align-items:center}
+#acctd-importDialog input[type=checkbox]{width:14px;margin:0}
+#acctd-importDialog .acctd-import-scroll{overflow:auto;max-height:330px;border:1px solid var(--line);margin-top:10px}
+#acctd-importDialog table{width:100%;min-width:1100px;font-size:11px;border-collapse:collapse;table-layout:fixed}
+#acctd-importDialog th,#acctd-importDialog td{padding:5px;text-align:left;border-bottom:1px solid var(--line)}
+#acctd-importDialog th:first-child,#acctd-importDialog td:first-child{width:35px}
+#acctd-importDialog th:nth-child(2){width:68px}
+#acctd-importDialog th:nth-child(3){width:160px}
+#acctd-importDialog th:nth-child(6){width:165px}
+#acctd-importDialog td input{font-size:11px;padding:5px;min-width:0}
+#acctd-importSummary{font-size:11px;color:var(--muted);margin-top:9px;line-height:1.7}
+</style>
+<section class="pane" id="p-details"><div class="acctd-panel">
+  <div class="acctd-top"><p class="acctd-title">账号详情<span id="acctd-totalCount" class="acctd-total"></span><span class="acctd-hint">双击行编辑</span></p><div class="acctd-tools"><span id="acctd-savedState" class="acctd-saved">已载入网页资料</span><button type="button" class="acctd-btn" id="acctd-undoDelete" hidden>撤销删除</button><button type="button" class="acctd-btn" id="acctd-importOpen">粘贴导入</button><button type="button" class="acctd-btn" id="acctd-addRow">新增行</button><button type="button" class="acctd-btn primary" id="acctd-syncPreview">同步 GitHub</button></div></div>
+  <div class="acctd-filters"><label class="acctd-search-label" for="acctd-search">搜索账号<input type="search" id="acctd-search" placeholder="编号 / 邮箱 / 用户名 / GitHub / 备注"></label><label class="acctd-check"><input type="checkbox" id="acctd-showSecrets" checked>显示密码</label><button type="button" class="acctd-btn" id="acctd-clearFilters">清除筛选</button><span class="acctd-match" id="acctd-matchStatus"></span></div>
+  <div class="acctd-table-wrap" id="acctd-tableWrap"><table class="acctd-table" aria-label="账号详情表格"><colgroup><col class="acctd-number"><col class="acctd-email"><col class="acctd-username"><col class="acctd-password"><col class="acctd-registered"><col class="acctd-github"><col class="acctd-pop"><col class="acctd-notes"><col class="acctd-actions"></colgroup><thead><tr><th>编号</th><th>邮箱</th><th>用户名</th><th>密码</th><th>注册日期</th><th>github账号</th><th>POP密码</th><th>备注</th><th>操作</th></tr></thead><tbody id="acctd-accountRows"></tbody></table><div id="acctd-emptyState" class="acctd-empty-state" hidden>没有找到符合条件的账号</div></div>
+  <div class="acctd-bottom" id="acctd-rangeText"></div>
+</div></section>
+<dialog class="acctd-dialog" id="acctd-editDialog"><form id="acctd-editForm" method="post"><h2 id="acctd-editTitle">编辑账号详情</h2><p>保存后，账号信息与账号详情会同时更新。</p><div class="acctd-number-text" id="acctd-editNumber"></div><fieldset id="acctd-editFields"><div class="acctd-edit-grid"><label>邮箱<input name="email" type="email"></label><label>用户名<input name="username" autocomplete="off"></label><label>密码<input name="password" autocomplete="off"></label><label>注册日期<input name="registered" type="text" placeholder="保留原日期格式"></label><label>github账号<input name="github" autocomplete="off"></label><label>POP密码<input name="pop" autocomplete="off"></label><label class="acctd-notes-label">备注<textarea name="notes" rows="2"></textarea></label></div></fieldset><div class="acctd-error" id="acctd-formError" role="alert"></div><div class="acctd-modal-actions"><button class="acctd-btn" type="button" id="acctd-closeEdit">取消</button><button class="acctd-btn primary" id="acctd-submitEdit" type="submit">保存修改</button></div></form></dialog>
+<dialog class="acctd-dialog" id="acctd-syncDialog"><h2>GitHub 同步预览</h2><p>用户名和密码同步到 username.txt；其他资料保存在网页。删除行在 GitHub 留空，后续编号不变。</p><div class="acctd-sync-summary" id="acctd-syncSummary"></div><div class="acctd-sync-diff" id="acctd-syncDiff"></div><div class="acctd-sync-status" id="acctd-syncStatus" role="status"></div><details><summary>查看 username.txt 内容</summary><textarea id="acctd-syncFileText" readonly aria-label="待同步文件内容"></textarea><button class="acctd-btn" id="acctd-copySyncFile">复制文件内容</button></details><div class="acctd-error" id="acctd-syncError" role="alert"></div><div class="acctd-modal-actions"><button class="acctd-btn" id="acctd-closeSync">关闭</button><button class="acctd-btn" id="acctd-exportAll">导出完整资料</button><button class="acctd-btn" id="acctd-exportUsername">导出 username.txt</button><button class="acctd-btn primary" id="acctd-confirmSync" disabled>确认同步</button></div></dialog>
+<dialog class="acctd-dialog" id="acctd-importDialog"><h2>按编号粘贴导入</h2><p>支持“邮箱、用户名、密码、注册时间、编号、状态、个人主页、GitHub账号、POP密码”和不含 GitHub 账号的格式。每行一个账号，按编号更新已有资料；新增编号接在末尾。识别后可以调整编号和字段。</p><fieldset id="acctd-importFields"><textarea id="acctd-importText" rows="5" aria-label="待导入账号文本" placeholder="粘贴从表格复制的账号文本，也支持带 +编号 的文本"></textarea><div class="acctd-import-options"><label>尾部字段<select id="acctd-importTail"><option value="auto">自动：一列 POP，两列 GitHub + POP</option><option value="github-pop">GitHub + POP 密码</option><option value="pop">仅 POP 密码</option><option value="github">仅 GitHub 账号</option></select></label><label><input type="checkbox" id="acctd-importSecrets">显示识别后的密码</label><button type="button" class="acctd-btn" id="acctd-importParse">识别并预览</button></div><div id="acctd-importPreview" hidden><div id="acctd-importSummary"></div><div class="acctd-import-scroll"><table aria-label="账号导入预览"><thead><tr><th>选择</th><th>编号</th><th>邮箱</th><th>用户名</th><th>密码</th><th>注册日期</th><th>GitHub账号</th><th>POP密码</th><th>备注</th><th>操作</th></tr></thead><tbody id="acctd-importRows"></tbody></table></div></div></fieldset><div id="acctd-importError" class="acctd-error" role="alert"></div><div class="acctd-modal-actions"><button type="button" class="acctd-btn" id="acctd-importClose">取消</button><button type="button" class="acctd-btn primary" id="acctd-applyImport" disabled>按编号保存所选行</button></div></dialog>
+<div role="status" id="acctd-toast" hidden></div><script id="acctd-initialData" type="application/json">__ACCOUNT_DETAILS_DATA__</script>
