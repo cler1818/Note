@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LINUX DO 助手
 // @namespace    http://tampermonkey.net/
-// @version      1.4.3
+// @version      1.4.7
 // @description  论坛三模式 + 等级/积分 + 签到/邀请 + 私库账号/剪贴板登录 + hCaptcha 勾选与验证完成后自动提交
 // @author       cler1818
 // @homepageURL  https://github.com/cler1818/Note
@@ -36,7 +36,23 @@
 
 (function linuxDoHelper() {
     "use strict";
-    if (location.hostname === "challenges.cloudflare.com") { cfCheckboxAssist(); return; }
+    if (location.hostname === "challenges.cloudflare.com") {
+        // Leave challenges hosted by the AnyRouter collection tab for the user.
+        if (/^https:\/\/anyrouter\.top(?:\/|$)/.test(document.referrer)) return;
+        cfCheckboxAssist(); return;
+    }
+    if (location.origin === "https://anyrouter.top" && window.top === window) {
+        try {
+            const q=new URLSearchParams(location.search), h=new URLSearchParams(location.hash.slice(1));
+            const back=q.get("redirect")||q.get("redirectTo")||q.get("returnTo");
+            const u=back?new URL(back,location.origin):null;
+            const id=q.get("ldh_any_flow")||h.get("ldh_any_flow")||u?.searchParams.get("ldh_any_flow")||
+                (u&&new URLSearchParams(u.hash.slice(1)).get("ldh_any_flow"));
+            if (/^[a-f0-9]{32}$/.test(id||"")) sessionStorage.setItem("ldh_any_profile_tab",id);
+            else if (q.get("ar_task")==="01" || u?.searchParams.get("ar_task")==="01")
+                sessionStorage.setItem("ldh_any_profile_tab","01");
+        } catch (_) {}
+    }
     if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", linuxDoHelper, { once: true }); return; }
     function cfCheckboxAssist() {
         // Run inside the genuine CF iframe; never click a guessed outer coordinate.
@@ -1281,8 +1297,426 @@
         return;
     }
 
+    function anyPageReader() {
+        'use strict';
+        const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+        const txt = node => clean(node.innerText || node.textContent);
+        const visible = node => node.getClientRects().length > 0 && !node.closest('[hidden],[aria-hidden="true"],[inert]');
+        // Labels from the current AnyRouter i18n bundle (en, fr, ja, ru, vi, zhTW, zhCN).
+        const labels = {
+            login: ["Continue with LinuxDO", "Continuer avec LinuxDO", "LinuxDO で続行", "Продолжить с LinuxDO", "Tiếp tục với LinuxDO", "使用 LinuxDO 繼續", "使用 LinuxDO 继续", "Continue with Linux DO", "Sign in with Linux DO", "Sign in with LinuxDO", "Log in with Linux DO", "Log in with LinuxDO", "Continuer avec Linux DO", "Se connecter avec Linux DO", "使用 Linux DO 继续", "通过 Linux DO 登录", "使用 Linux DO 登录", "LINUX DO 登录", "LINUX DO 登入"],
+            daily: ["Daily Check-in", "Connexion quotidienne", "毎日のチェックイン", "Ежедневный вход", "Điểm danh hàng ngày", "每日簽到", "每日签到", "Daily Checkin"],
+            ready: ["Check in now", "Se connecter maintenant", "今すぐチェックイン", "Войдите сейчас", "Điểm danh ngay", "立即簽到", "立即签到", "Check-in now"],
+            done: ["Checked in", "Vérifié", "チェックイン済み", "Зарегистрирован", "Đã check-in", "已簽到", "已签到", "Already checked in today", "本日はすでにチェックイン済みです", "Вы уже отметились сегодня", "Hôm nay bạn đã điểm danh", "今日已簽到", "今日已签到", "Already checked in", "Déjà connecté", "Déjà connecté aujourd’hui", "Déjà connecté aujourd'hui", "Connecté", "Connexion effectuée"],
+            today: ["Today", "今日", "Сегодня", "Hôm nay", "今天", "Aujourd'hui", "Aujourd’hui"],
+            uid: ["User ID", "ID utilisateur", "ユーザー ID", "ID пользователя", "ID người dùng", "用戶 ID", "用户 ID", "用戶ID", "用户ID", "使用者 ID"],
+            balance: ["Current Balance", "Solde actuel", "現在の残高", "Текущий баланс", "Số Dư Hiện Tại", "目前餘額", "当前余额"],
+            used: ["Total Usage", "Utilisation totale", "総使用量", "Общее использование", "Tổng Mức Sử dụng", "總用量", "总用量", "累计用量"],
+            requests: ["API Requests", "Requêtes API", "APIリクエスト", "Запросы API", "Yêu cầu API", "API 請求", "API 请求"],
+            keys: ["API Keys", "Clés API", "APIキー", "Ключи API", "Khóa API", "API 金鑰", "API 密钥", "API Key", "Clé API", "Ключ API", "API tokens"],
+            logs: ["Common Logs", "Journaux courants", "一般的なログ", "Общие журналы", "Logarit thập phân", "通用日誌", "通用日志", "Usage log", "Usage logs", "使用日志", "使用日誌"],
+            name: ["Name", "Nom", "名称", "Название", "Tên", "名稱"],
+            status: ["Status", "Statut", "ステータス", "Статус", "Trạng thái", "狀態", "状态"],
+            quota: ["Quota", "クォータ", "Квота", "Hạn ngạch", "額度", "额度"],
+            time: ["Time", "Heure", "時間", "Время", "Thời gian", "时间", "Created", "Créé", "作成済み", "Создано", "Đã tạo", "建立時間", "创建时间", "Created at"],
+            expiry: ["Expires", "Expire", "有効期限", "Истекает", "Hết hạn", "過期", "过期", "Expiration", "Expired at"],
+            enabled: ["Enabled", "Activé", "有効", "Включено", "Đã bật", "已啟用", "已启用", "启用", "啟用", "Active", "Actif"],
+            disabled: ["Disabled", "Désactivé", "無効", "Отключено", "Đã tắt", "已停用", "已禁用", "Expired", "Expiré", "有効期限切れ", "Просрочено", "Hết hạn", "已過期", "已过期", "Exhausted", "Épuisé", "使い切り", "Исчерпано", "Đã cạn kiệt", "已耗盡", "已耗尽", "禁用", "停用", "额度耗尽", "額度耗盡", "Quota exhausted"],
+            unlimited: ["Unlimited", "Illimité", "無制限", "Без ограничений", "Không giới hạn", "無限制", "无限制", "无限", "無限"],
+            usage: ["Usage", "Utilisation", "使用量", "Использование", "Sử dụng", "用量", "Cost"],
+            total: ["Total", "合計", "Всего", "Tổng cộng", "總計", "总计", "Total:", "Total :", "合計:", "Всего:", "Tổng cộng:", "總計：", "总计：", "共", "rows"],
+            next: ["Go to next page", "Aller à la page suivante", "次のページへ移動", "Перейти на следующую страницу", "Đi đến trang tiếp theo", "前往下一頁", "前往下一页", "下一页", "下一頁", "Next page"],
+            remaining: ["Remaining", "Restant", "残り", "Остаток", "Còn lại", "剩餘", "剩余"],
+            keyUsed: ["Used", "Utilisé", "使用済み", "Использовано", "Đã sử dụng", "已使用", "已用"],
+            token: ["Token", "Jeton", "トークン", "Токен", "Mã thông báo", "令牌", "Token name"],
+            tokens: ["Tokens", "Jeton", "トークン", "Токены", "Mã thông báo", "Token"],
+            model: ["Model", "Modèle", "モデル", "Модель", "Mô hình", "模型"],
+            fee: ["Cost", "Coût", "コスト", "Стоимость", "Chi phí", "費用", "费用", "Fee", "Frais", "手数料", "Сбор", "Phí", "扣費", "扣费"],
+            duration: ["Duration", "Durée", "所要時間", "Длительность", "Thời lượng", "耗時", "耗时", "Latency", "Latence", "レイテンシ", "Задержка", "Độ trễ", "延遲", "延迟", "Timing"],
+            ban: ["User has been banned", "L’utilisateur a été banni", "ユーザーは利用停止されています", "Пользователь заблокирован", "Người dùng đã bị cấm", "使用者已被封鎖", "用户已被封禁", "用户已封禁", "账号已被封禁", "User is banned", "Account has been banned", "Account is banned", "Compte banni"],
+        };
+
+        const folded = s => clean(s).normalize('NFKC').toLowerCase();
+        const matches = (s, key) => labels[key].some(label => folded(label) === folded(s));
+        const escapeRx = s => Array.from(s, c => "^$\.*+?()[]{}|".includes(c) ? String.fromCharCode(92) + c : c).join("");
+        const labelRx = key => '(?:' + labels[key].map(x => escapeRx(x.normalize('NFKC'))).sort((a,b)=>b.length-a.length).join('|') + ')';
+        const ACCOUNT = new RegExp(labelRx('uid') + '\\s*[:：]?\\s*(\\d{1,16})(?!\\d)', 'i');
+        const TODAY_REWARD = new RegExp(labelRx('today') + '\\s*\\+\\s*[$＄]\\s*([0-9,]+(?:\\.\\d{1,2})?)\\b', 'i');
+        const BANNED = new RegExp(labelRx('ban'), 'i');
+        const ORIGIN = 'https://anyrouter.top';
+        const isLogin = u => /^\/(?:sign-in|login)\/?$/.test(u.pathname);
+        const isProfile = u => /^\/profile\/?$/.test(u.pathname);
+        const blocked = d => /浏览器验证|安全验证|just a moment|verify (?:that )?you are human/i.test(d.title) ||
+            [...d.querySelectorAll('iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"]')].some(visible);
+
+        function banned(w) {
+            return w.location.origin === ORIGIN &&
+                [...w.document.querySelectorAll('[role="alert"],[data-sonner-toast]')].some(e=>visible(e) && BANNED.test(txt(e).normalize('NFKC')));
+        }
+
+        function beginLogin(w) {
+            const { location: u, document: d } = w;
+            if (u.origin !== ORIGIN || !isLogin(u)) return 'wrong_page';
+            if (blocked(d)) return 'needs_verification';
+            if (banned(w)) return 'account_banned';
+            const buttons = [...d.querySelectorAll('button,a[role="button"],a[href],[role="button"]')]
+                .filter(e => visible(e) && [e.getAttribute('aria-label'), txt(e)].some(name =>
+                    matches(name, 'login') || folded(name).replace(/\s+/g, '') === 'linuxdo' &&
+                    !!e.closest('form,main,[role="main"]')));
+            if (buttons.length > 1) return 'ambiguous';
+            if (!buttons.length || buttons[0].matches(':disabled,[aria-disabled="true"]')) return 'loading';
+            buttons[0].click();
+            return 'login_started';
+        }
+
+        function inspect(w) {
+            const { location: u, document: d } = w;
+            if (u.origin !== ORIGIN) return { state: 'wrong_site' };
+            if (blocked(d)) return { state: 'needs_verification' };
+            if (banned(w)) return { state: 'account_banned' };
+            if (isLogin(u)) return { state: 'needs_login' };
+            if (!isProfile(u)) return { state: 'wrong_page' };
+            const main = d.querySelector('main,[role="main"]');
+            if (!main) return { state: 'loading' };
+            const uid = txt(main).normalize('NFKC').match(ACCOUNT)?.[1];
+            const headings = [...main.querySelectorAll('h1,h2,h3,h4,h5,[role="heading"]')]
+                .filter(e => visible(e) && matches(txt(e), 'daily'));
+            if (!uid || headings.length !== 1) return { state: 'loading' };
+            let area = headings[0].parentElement;
+            while (area && area !== main) {
+                const buttons = [...area.querySelectorAll('button,[role="button"]')].filter(visible);
+                const done = buttons.filter(e => matches(txt(e), 'done') || matches(e.getAttribute('aria-label'), 'done'));
+                const ready = buttons.filter(e => matches(txt(e), 'ready') || matches(e.getAttribute('aria-label'), 'ready'));
+                if (done.length || ready.length) {
+                    if (done.length === 1 && ready.length === 0) {
+                        const summary = txt(area.parentElement || area);
+                        const reward = summary.normalize('NFKC').match(TODAY_REWARD)?.[1];
+                        return { state: 'already_signed', uid, ...(reward ? { reward } : {}) };
+                    }
+                    if (ready.length !== 1 || done.length) return { state: 'ambiguous', uid };
+                    const button = ready[0];
+                    if (button.disabled || button.matches(':disabled,[aria-disabled="true"]')) return { state: 'loading' };
+                    return { state: 'ready', uid, button };
+                }
+                area = area.parentElement;
+            }
+            return { state: 'loading' };
+        }
+
+        const wait = (w, ms) => new Promise(resolve => w.setTimeout(resolve, ms));
+        const report = (state, uid, reward) => uid ? { state, uid, ...(reward ? { reward } : {}) } : { state };
+        const day = () => new Date().toISOString().slice(0,10);
+
+        async function run(w, execute, settings = {}) {
+            const waitMs = settings.waitMs ?? 30000;
+            const confirmMs = settings.confirmMs ?? 20000;
+            const pollMs = settings.pollMs ?? 250;
+            const end = Date.now() + waitMs;
+            let seen = inspect(w);
+            // A normal top-level page can finish loading on its own. This code never interacts with challenges.
+            while ((seen.state === 'loading' || seen.state === 'needs_verification') && Date.now() < end) {
+                await wait(w, pollMs);
+                seen = inspect(w);
+            }
+            if (settings.expectedUid && seen.uid && settings.expectedUid !== seen.uid) return report('identity_changed');
+            if (seen.state !== 'ready' || !execute) return report(seen.state === 'loading' ? 'page_not_ready' : seen.state, seen.uid, seen.reward);
+            if (!w.navigator.locks || !w.localStorage) return report('could_not_lock', seen.uid);
+            const uid = seen.uid;
+            const key = 'local-anyrouter-checkin-attempt:' + uid;
+            return w.navigator.locks.request('local-anyrouter-daily-checkin', { ifAvailable: true }, async lock => {
+                if (!lock) return report('busy', uid);
+                seen = inspect(w);
+                if (seen.uid !== uid) return report('identity_changed', uid);
+                if (seen.state !== 'ready') return report(seen.state, uid, seen.reward);
+                const today = day();
+                try {
+                    if (w.localStorage.getItem(key) === today) return report('attempted_today', uid);
+                    w.localStorage.setItem(key, today);
+                } catch (_) { return report('could_not_lock', uid); }
+                seen.button.click();
+                const confirmEnd = Date.now() + confirmMs;
+                do {
+                    await wait(w, pollMs);
+                    const current = inspect(w);
+                    if (current.state === 'already_signed' && current.uid === uid) return report('signed_ok', uid, current.reward);
+                    if (['needs_login','needs_verification','account_banned'].includes(current.state)) return report(current.state, uid);
+                    if (current.uid && current.uid !== uid) return report('identity_changed', uid);
+                } while (Date.now() < confirmEnd);
+                return report('result_unconfirmed', uid);
+            });
+        }
+
+        const lines = node => (node?.innerText || '').split('\n').map(clean).filter(Boolean);
+        const amount = value => {
+            const x=clean(value).replace(/^[$＄]\s*/,'').replaceAll(',','');
+            return /^-?\d+(?:\.\d+)?$/.test(x) && Math.abs(Number(x))<=1e9 ? Number(x) : null;
+        };
+        const limited = value => clean(value).replace(/(?:sk-|nap_|bearer\s+)[A-Za-z0-9_-]{8,}/gi,'[已隐藏]')
+            .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g,'[已隐藏]').slice(0,120);
+        const after = (l, label) => {
+            const i=l.findIndex(x=>typeof label==='string'?matches(x,label):label.test(x));
+            return i<0?null:l[i+1]??null;
+        };
+        const displayedTotal = l => {
+            for (let i=0;i<l.length;i++) {
+                const value=clean(l[i]).normalize('NFKC');
+                if (value.endsWith(':') && matches(value.trimEnd(),'total')) return amount(l[i+1]);
+                const same=value.match(/^(.*?)\s*:\s*([\d,]+)(?:\s*(?:条|rows?))?$/i);
+                if(same&&matches(same[1],'total')) return amount(same[2]);
+                const range=value.match(/^(?:showing\s+)?[\d,]+\s*(?:to|[-–])\s*[\d,]+\s*of\s+([\d,]+)(?:\s*(?:rows?|results?))?$/i);
+                if(range) return amount(range[1]);
+            }
+            return null;
+        };
+        const toCents = n => Math.round(n*100);
+        const displayedDay = day;
+        const currentUid = w => w.location.origin===ORIGIN&&isProfile(w.location)?
+            w.document.querySelector('main,[role="main"]')?.textContent.normalize('NFKC').match(ACCOUNT)?.[1]:null;
+
+        function profileData(w, uid) {
+            const main=w.document.querySelector('main,[role="main"]'), l=lines(main);
+            const seen=inspect(w);
+            if (!main || currentUid(w)!==uid) return null;
+            const identity=l.findIndex(x=>ACCOUNT.test(x.normalize('NFKC')));
+            const handle=l.find(x=>/^@[\w.-]{1,80}$/.test(x));
+            const group=handle?l[l.indexOf(handle)+2]:null;
+            const heading=[...main.querySelectorAll('h1,h2,h3,[role="heading"]')].find(x=>!matches(txt(x),'daily'));
+            return {
+                uid, username:handle?.slice(1)??null, display_name:limited(heading?txt(heading):l[identity-2])||null,
+                role_display:limited(l[identity-1])||null,
+                group:group&&/^[\w. -]{1,48}$/.test(group)?group:null,
+                balance:amount(after(l,'balance')),
+                used:amount(after(l,'used')),
+                requests_display:limited(after(l,'requests'))||null,
+                checkin:{date:displayedDay(),checked:seen.state==='already_signed'?true:seen.state==='ready'?false:null,
+                         reward:amount(seen.reward)}
+            };
+        }
+
+        function grid(doc, kind) {
+            const main=doc.querySelector('main,[role="main"]');
+            if (!main) return null;
+            const want=kind==='keys'?'keys':'logs';
+            if (![...main.querySelectorAll('h1,h2,h3,[role="heading"]')].some(x=>matches(txt(x),want))) return null;
+            const table=[...main.querySelectorAll('table')].find(t=>t.querySelector('thead th'));
+            if (!table) return null;
+            return {main, table, heads:[...table.querySelectorAll('thead tr:last-child th')].map(txt),
+                    rows:[...table.querySelectorAll('tbody tr')].map(tr=>({element:tr,cells:[...tr.cells]}))};
+        }
+
+        function tokens(tab) {
+            const {heads,rows}=tab;
+            const by=(cells,key)=>cells[heads.findIndex(x=>matches(key==='quota'?x.replace(/\s*[（(]\s*\$\s*[)）]\s*$/,''):x,key))];
+            const date=(cell,i=0)=>cell?.querySelectorAll('time[datetime]')?.[i]?.getAttribute('datetime')??null;
+            const quotaField=(names, value)=>amount(value.match(new RegExp(labelRx(names)+'\\s*[:：]?\\s*[$＄]?\\s*([-\\d,.]+)','i'))?.[1]);
+            return rows.flatMap(({cells})=>{
+                const name=by(cells,'name'), status=by(cells,'status');
+                const quota=by(cells,'quota'), time=by(cells,'time'), expire=by(cells,'expiry');
+                if (!name || !status || !quota || !txt(name) || !txt(status)) return [];
+                // The visible mask can be read without displaying or copying the credential.
+                const masked=by(cells,'keys')?.innerText.match(/\bsk-[A-Za-z0-9_-]{1,12}\*{3,}[A-Za-z0-9_-]{0,12}\b/)?.[0]??null;
+                const accessible=[...quota.querySelectorAll('[aria-label]')].map(e=>e.getAttribute('aria-label')).join(' ').normalize('NFKC');
+                const values=lines(quota).map(amount).filter(n=>n!==null);
+                const remaining=quotaField('remaining',accessible)??values[0]??null;
+                const used=quotaField('keyUsed',accessible)??values[1]??null;
+                const unlimited=lines(quota).some(x=>matches(x,'unlimited'));
+                let enabled=null;
+                if (matches(txt(status),'enabled')) enabled=true;
+                if (matches(txt(status),'disabled')) enabled=false;
+                return [{name:limited(txt(name)), key_mask:masked, status:limited(txt(status)), enabled, unlimited,
+                    total:!unlimited&&remaining!==null&&used!==null?(toCents(remaining)+toCents(used))/100:null,
+                    remaining:unlimited?null:remaining, used,
+                    created_at:date(time), last_used_at:date(time,1), expires_at:date(expire),
+                    expiration_display:limited(expire&&txt(expire))||null}];
+            });
+        }
+
+        async function frame(w, path, fn) {
+            const f=w.document.createElement('iframe');
+            f.setAttribute('aria-hidden','true');
+            f.tabIndex=-1;
+            f.style.cssText='position:fixed;left:-2200px;top:0;width:1440px;height:900px;pointer-events:none;';
+            f.src=ORIGIN+path;
+            w.document.body.append(f);
+            try {
+                const started=Date.now(), deadline=started+14000;
+                let prior='';
+                let latest=null;
+                do {
+                    await wait(w,350);
+                    const d=f.contentDocument;
+                    if (!d||d.location.origin!==ORIGIN||d.location.pathname!==path||blocked(d)) continue;
+                    const kind=path==='/keys'?'keys':'usage';
+                    const table=grid(d,kind);
+                    if (!table) continue;
+                    latest={d,table};
+                    const total=displayedTotal(lines(table.main));
+                    const readyText=lines(table.table).join('|');
+                    if (readyText===prior&&((total!==null&&total>0)||
+                        (total===0&&Date.now()-started>4200)||table.table.querySelector('tbody time')||
+                        (Date.now()-started>4200&&/没有结果|暂无|未找到|no (?:results|data|records)/i.test(readyText)))) break;
+                    prior=readyText;
+                } while(Date.now()<deadline);
+                return latest?await fn(latest.d,latest.table):null;
+            } finally {f.remove();}
+        }
+
+        async function collect(w,uid) {
+            const account=profileData(w,uid);
+            if (!account) return null;
+            const [keyInfo,usage]=await Promise.all([
+                frame(w,'/keys',async(d,first)=>{
+                    let tab=first, all=[], count=displayedTotal(lines(first.main));
+                    const pageDeadline=Date.now()+26000;
+                    for (let page=0;page<20&&Date.now()<pageDeadline;page++) {
+                        const rows=tokens(tab);
+                        all.push(...rows);
+                        if (!rows.length||all.length>=count&&count!==null) break;
+                        const button=[...tab.main.querySelectorAll('button')].find(x=>matches(x.getAttribute('aria-label')||x.getAttribute('title')||txt(x),'next') &&
+                            !x.matches(':disabled,[aria-disabled="true"]'));
+                        if (!button) break;
+                        const before=tab.rows[0]?.element, fingerprint=JSON.stringify(rows);
+                        button.click();
+                        const until=Math.min(pageDeadline,Date.now()+4500);
+                        let moved=false;
+                        while(Date.now()<until) {
+                            await wait(w,250);
+                            const candidate=grid(d,'keys'), next=candidate&&tokens(candidate);
+                            if (next?.length&&(candidate.rows[0]?.element!==before||JSON.stringify(next)!==fingerprint)&&
+                                JSON.stringify(next)!==fingerprint) {tab=candidate;moved=true;break;}
+                        }
+                        if (!moved) break;
+                    }
+                    return {count,complete:count!==null&&count===all.length,items:all.slice(0,400)};
+                }).catch(()=>null),
+                frame(w,'/usage-logs/common',(_d,tab)=>{
+                    const l=lines(tab.main);
+                    const cols=tab.heads, by=(cells,key,last=false)=>{
+                        const indices=cols.flatMap((label,i)=>matches(label,key)?[i]:[]);
+                        return limited(cells[last?indices.at(-1):indices[0]]?.innerText)||null;
+                    };
+                    const recent=tab.rows.slice(0,25).flatMap(({cells})=>{
+                        const stamp=by(cells,'time')?.match(/^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})(?:\s+(.+))?$/);
+                        if (!stamp) return [];
+                        return [{time:stamp[1],type:stamp[2]??null,token_name:by(cells,'token'),model:by(cells,'model'),
+                            tokens:by(cells,'tokens',true),fee:by(cells,'fee'),duration:by(cells,'duration')}];
+                    });
+                    return {window:limited(l.find(x=>/\d{4}-\d{2}-\d{2}.*(?:~|–| to )/i.test(x)))||null,
+                            timezone:w.Intl.DateTimeFormat().resolvedOptions().timeZone,
+                            count:displayedTotal(l),cost:amount(after(l,'usage')),
+                            rpm:amount(after(l,/^rpm$/i)),tpm:amount(after(l,/^tpm$/i)),recent};
+                }).catch(()=>null)
+            ]);
+            if (currentUid(w)!==uid) return null;
+            let reserved=null, available=null;
+            if (keyInfo?.complete&&keyInfo.items.every(k=>k.enabled!==null&&(k.enabled!==true||k.unlimited||k.remaining!==null))) {
+                reserved=keyInfo.items.reduce((sum,k)=>sum+(k.enabled&&!k.unlimited&&(!k.expires_at||Date.parse(k.expires_at)>Date.now())?
+                    Math.max(0,toCents(k.remaining)):0),0)/100;
+                if (account.balance!==null) available=Math.max(0,toCents(account.balance)-toCents(reserved))/100;
+            }
+            return {account,keys:keyInfo,usage,reserved,available,source:'official_browser',fetched_at:new Date().toISOString()};
+        }
+
+        return {inspect,run,beginLogin,collect};
+    }
+
+    const ANY_DAILY = { flow:"ldh_any_profile_flow_v1", result:"ldh_any_profile_result_v1",
+        session:"ldh_any_profile_tab", pending:"ldh_any_pending_v1:", ttl:165000 };
+
+    function anyOwnsFlow(flow) {
+        return !!flow && /^[a-f0-9]{32}$/.test(flow.id) &&
+            gmGet(ANY_DAILY.flow,null)?.id === flow.id && currentLdUser() === flow.user &&
+            flow.day === todayStr() && Date.now() - flow.at < ANY_DAILY.ttl;
+    }
+
+    async function anyProfileTab(id) {
+        const flow=gmGet(ANY_DAILY.flow,null);
+        if (!id || id !== flow?.id || !anyOwnsFlow(flow) || window.top !== window) return;
+        const api=anyPageReader();
+        const fail=state=>{ if (anyOwnsFlow(flow)) gmSet(ANY_DAILY.result,{id,user:flow.user,day:flow.day,state}); };
+        const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+        const marker=(field,write)=> {
+            const key=ANY_DAILY.session+":"+id+":"+field;
+            if (write) sessionStorage.setItem(key,"1");
+            return sessionStorage.getItem(key)==="1";
+        };
+        const stopAt=Math.min(flow.at+ANY_DAILY.ttl-52000,Date.now()+55000);
+        while (anyOwnsFlow(flow) && Date.now()<stopAt) {
+            const view=api.inspect(window);
+            if (view.state==="needs_verification" || view.state==="account_banned") { fail(view.state); return; }
+            if (view.state==="needs_login" && !marker("login")) {
+                // Keep this across OAuth redirects; do not submit a second login.
+                marker("login",true);
+                const outcome=api.beginLogin(window);
+                if (outcome==="loading") sessionStorage.removeItem(ANY_DAILY.session+":"+id+":login");
+                else if (outcome!=="login_started") { fail(outcome); return; }
+            } else if (view.state==="wrong_page" && !marker("return") &&
+                       ["/dashboard/overview","/console"].includes(location.pathname)) {
+                marker("return",true);
+                location.replace(ANY.HOST+"/profile?ar_task=ldh#ldh_any_flow="+id);
+                return;
+            } else if (["ready","already_signed","ambiguous"].includes(view.state)) {
+                const checked=await api.run(window,!flow.observeOnly,{expectedUid:flow.uid,waitMs:2000});
+                if (!anyOwnsFlow(flow)) return;
+                if (!["signed_ok","already_signed"].includes(checked.state)) { fail(checked.state); return; }
+                const snapshot=await api.collect(window,checked.uid);
+                if (!anyOwnsFlow(flow)) return;
+                const a=snapshot?.account;
+                if (a?.uid!==checked.uid || a.checkin?.date!==flow.day || a.checkin.checked!==true ||
+                    !Number.isFinite(a.balance) || !Number.isFinite(a.used) ||
+                    !snapshot.keys?.complete || !Number.isInteger(snapshot.usage?.count) ||
+                    !Number.isFinite(snapshot.usage?.cost) || !Number.isFinite(snapshot.available)) {
+                    fail("incomplete_snapshot"); return;
+                }
+                const {account,keys,usage,reserved,available}=snapshot;
+                gmSet(ANY_DAILY.result,{id,user:flow.user,day:flow.day,state:checked.state,uid:a.uid,
+                    observed_at:snapshot.fetched_at,snapshot:{account,keys,usage,reserved,available}});
+                return;
+            }
+            await wait(550);
+        }
+        fail(marker("login")?"login_interaction_required":"page_not_ready");
+    }
+
+    async function openAnyDailyTab(user,status) {
+        const old=gmGet(ANY_DAILY.flow,null);
+        if (anyOwnsFlow(old)) return null;
+        const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
+        const flow={id,user,day:status.day,uid:status.uid,observeOnly:status.state==="observe_only",at:Date.now()};
+        gmSet(ANY_DAILY.flow,flow);
+        let handle;
+        try {
+            handle=GM_openInTab(ANY.HOST+"/profile?ar_task=ldh#ldh_any_flow="+id,{active:false,insert:true,setParent:true});
+            return await new Promise(resolve=>{
+                let done=false, off=()=>{}, timer, interval;
+                const finish=result=>{
+                    if (done) return;
+                    done=true; clearTimeout(timer); clearInterval(interval); off(); resolve(result);
+                };
+                const check=()=>{
+                    const value=gmGet(ANY_DAILY.result,null);
+                    if (value?.id===id && value.user===user && value.day===flow.day) finish(value);
+                    else if (!anyOwnsFlow(flow) || handle?.closed) finish(null);
+                };
+                off=watchSharedFlow(ANY_DAILY.result,check);
+                interval=setInterval(check,1100);
+                timer=setTimeout(()=>finish(null),ANY_DAILY.ttl);
+                check();
+            });
+        } finally {
+            if (gmGet(ANY_DAILY.flow,null)?.id===id) gmDel(ANY_DAILY.flow);
+            if (gmGet(ANY_DAILY.result,null)?.id===id) gmDel(ANY_DAILY.result);
+            try { handle?.close(); } catch (_) {}
+        }
+    }
+
     // AnyRouter 页面。
     if (location.hostname === "anyrouter.top") {
+        const marker=sessionStorage.getItem(ANY_DAILY.session);
+        if (marker) {
+            if (marker!=="01") anyProfileTab(marker).catch(()=>{});
+            return;
+        }
         const LD_U = currentLdUser();
         try { anyInitTokenTools(); } catch (_) { console.warn("[LDH] 令牌工具初始化失败"); }
 
@@ -2383,7 +2817,7 @@
         if (running && !ready && ((!forumReadChecks && forumChallenge()) || document.querySelector("#challenge-form,#cf-challenge-running"))) stopEngine(forumChallengeError().message,"challenge");
         const last = readJson("ld_helper_last",null);
         document.documentElement.setAttribute("data-ldh-health",JSON.stringify({version:"1.4.1",user:me.username,
-            account:accountState,ready:ready && Date.now()-forumStableAt>=8000,challenge:!!forumChallenge(),
+            account:accountState,trustLevel:accountState==="authenticated"?me.trustLevel:null,ready:ready && Date.now()-forumStableAt>=8000,challenge:!!forumChallenge(),
             holdUntil:0,running:running,startedAt:startedAt,deadline:startedAt+totalMs(),
             sent:Object.assign({},sent),settings:runSettings ? Object.assign({},runSettings) : null,
             success:anyActionDone(),warningCount:runWarnings.length,stage:runStage,error:accountError,sideReady:forumSideReady(),forumOnly:forumOnly(),last:last}));
@@ -2399,15 +2833,91 @@
         forumRecoveryAt = Date.now();
         refreshForumUser(false).catch(function () {});
     }
+    let anyPanel={user:"",day:""}, anyPanelRead=null, anyPanelReadAt=0, anyPanelReadKey="";
+    function setAnyPanel(user,value) {
+        if (normUser(me.username)!==user) return;
+        anyPanel={...value,user,day:todayStr()};
+        render();
+    }
+    async function readAnyPanel(user, force) {
+        const day=todayStr(), key=user+"/"+day;
+        if (!user || getAnyBan(user)) return null;
+        if (anyPanelReadKey===key && anyPanelRead) return anyPanelRead;
+        if (!force && anyPanelReadKey===key && Date.now()-anyPanelReadAt<25000) return null;
+        anyPanelReadKey=key; anyPanelReadAt=Date.now();
+        const request=websiteRequest({mode:"any_read",username:user}).then(result=>{
+            const status=result?.any;
+            if (result?.username!==user || status?.day!==day || day!==todayStr()) return null;
+            setAnyPanel(user,status); return status;
+        }).catch(()=>null);
+        anyPanelRead=request;
+        try { return await request; }
+        finally { if (anyPanelRead===request) anyPanelRead=null; }
+    }
+
+    function anyTrustDeferred(level=me.trustLevel) {
+        return accountState==="authenticated" && Number.isInteger(level) && level>=0 && level<2;
+    }
+    async function collectForumAny(task, current) {
+        if (!current() || getAnyBan(task.user)) return;
+        const user=task.user, day=todayStr();
+        if (anyPanel.user===user && anyPanel.day===day && ["confirmed","excluded"].includes(anyPanel.state)) return;
+        const status=await readAnyPanel(user,true);
+        if (!current() || managedByPython() || status?.state==="confirmed" || status?.state==="excluded" || getNoOauth(user)) return;
+        if (anyTrustDeferred()) { setAnyPanel(user,{state:"trust_level_required"}); return; }
+        if (!status || !["needed","observe_only"].includes(status.state)) return;
+        const key=ANY_DAILY.pending+user;
+        let pending=gmGet(key,null);
+        if (pending?.day!==status.day) { gmDel(key); pending=null; }
+        if (!pending) {
+            setAnyPanel(user,{state:"collecting"});
+            pending=await openAnyDailyTab(user,status);
+            if (!pending?.snapshot) {
+                if (current()) {
+                    if (pending?.state==="account_banned") saveAnyBan(user,"用户已被封禁");
+                    setAnyPanel(user,{state:pending?.state||"unfinished"});
+                }
+                return;
+            }
+            gmSet(key,pending);
+        }
+        if (!current() || pending.day!==todayStr()) return;
+        try {
+            const result=await websiteRequest({mode:"any_write",username:user,uid:pending.uid,
+                day:pending.day,observed_at:pending.observed_at,snapshot:pending.snapshot});
+            if (result?.username!==user || result?.any?.state!=="confirmed" ||
+                result.any.uid!==pending.uid || result.any.day!==todayStr()) throw new Error("AnyRouter 回执未确认");
+            gmDel(key); setAnyPanel(user,result.any);
+        } catch (_) {
+            setAnyPanel(user,{state:"upload_pending",balance:pending.snapshot?.account?.balance});
+        }
+    }
+    function anyBalanceSpan() {
+        const user=normUser(me.username);
+        if (!user) return "";
+        const row=anyPanel.user===user && anyPanel.day===todayStr()?anyPanel:{};
+        const descriptions={confirmed:"已同步查询站 · 当前余额", collecting:"正在读取官网",
+            account_banned:"AnyRouter 账号已封禁",excluded:"该账号不参与 AnyRouter 自动签到",
+            needs_verification:"官网要求手动验证", observe_only:"上一笔签到未确认",
+            upload_pending:"已读到当前余额，待上传", login_interaction_required:"需要完成官网登录",
+            attempted_today:"已经提交，等待官网确认", result_unconfirmed:"已经提交，等待官网确认",
+            page_not_ready:"官网个人页未就绪", incomplete_snapshot:"官网资料未读全",trust_level_required:"AnyRouter 要求 TL2，达到后自动尝试"};
+        const text=getAnyBan(user)?"已封禁":(row.state==="excluded"||getNoOauth(user))?"—":
+            Number.isFinite(row.balance)?"$"+row.balance.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}):
+            anyTrustDeferred()?"待 TL2":row.state==="collecting"?"获取中":"—";
+        return '<span id="ldh_any_balance" style="color:'+(Number.isFinite(row.balance)?"#8fe0b0":"#aaa")+
+            ';" title="'+esc(descriptions[row.state]||(anyTrustDeferred()?descriptions.trust_level_required:"AnyRouter 当前余额"))+'">'+SP3+"Any："+esc(text)+"</span>";
+    }
+
     function queueForumSide(user, force) {
         const key = user + "/" + todayStr();
         if (forumSideTask && forumSideTask.key === key && (!force || forumSideTask.busy)) return;
-        forumSideTask = { key:key, user:user, sync:false, credit:false, agent:false, busy:false };
+        forumSideTask = { key:key, user:user, sync:false, credit:false, agent:false, any:false, busy:false };
     }
     function continueForumSide() {
         // 等待不限于打开后的前 60 秒；只继续尚未启动的阶段，不重复成功或失败的请求。
         const task = forumSideTask;
-        if (!task || task.busy || task.credit && task.agent || managedByPython() || !forumSideReady()) return;
+        if (!task || task.busy || task.credit && task.agent && task.any || managedByPython() || !forumSideReady()) return;
         if (normUser(me.username) !== task.user) { forumSideTask = null; return; }
         const current = function () { return forumSideTask === task && normUser(me.username) === task.user; };
         task.busy = true;
@@ -2424,6 +2934,10 @@
                 task.agent = true;
                 try { const result = await runArCheckin(false); if (result?.deferred) task.agent = false; }
                 catch (error) { if (error?.sideDeferred) task.agent = false; }
+            }
+            if (current() && !managedByPython() && !task.any) {
+                task.any = true;
+                collectForumAny(task,current).catch(()=>{});
             }
         }).catch(function () {}).finally(function () { task.busy = false; });
     }
@@ -3538,7 +4052,7 @@
     const START_FAIL = ["未登录", "无CSRF"];
     function progressText() {
         // 数量保持单行；详细结束原因保留在悬浮提示和本地运行记录中。
-        return (running ? "脚本运行：" : "脚本结束：") + "主题 " + sent.topics +
+        return (running ? "脚本开始：" : "脚本结束：") + "主题 " + sent.topics +
             " · 回复 " + sent.replies + " · 点赞 " + sent.likes;
     }
 
@@ -3578,11 +4092,20 @@
         const timer = running && M ? "⏱ " + mmss(Math.min(elapsed(), totalMs())) : frozenTimer;
 
         const nameHtml = me.username ? '<span id="ldh_username" style="cursor:pointer;color:inherit;" title="点击更新全部账号信息并同步网站">' + esc(me.username) + "</span>" : '<span style="color:#ff8a8a;">' + esc(accountLabel()) + "</span>";
-        const accountHtml = nameHtml + tlBadge() + ldcSpan() + arSpan();
-        const timerElement = document.getElementById("ldh_timer");
-        if (!timerElement || r1._ldhAccountHtml !== accountHtml) {
-            r1.innerHTML = accountHtml +
-                '<span id="ldh_timer" style="float:right;color:#8fe0b0;margin-left:8px;">' + timer + "</span>";
+        const accountHtml = nameHtml + tlBadge() + ldcSpan() + arSpan() + anyBalanceSpan();
+        if (r1._ldhAccountHtml !== accountHtml) {
+            r1.innerHTML = accountHtml;
+            r1.style.display = "";
+            r1.style.fontSize = "9px";
+            if (r1.clientWidth && r1.scrollWidth > r1.clientWidth) {
+                r1.style.fontSize = Math.max(8, Math.floor((r1.clientWidth-2)*9/r1.scrollWidth*100)/100)+"px";
+                if (r1.scrollWidth > r1.clientWidth && document.getElementById("ldh_username")) {
+                    r1.style.display = "flex";
+                    const name = document.getElementById("ldh_username");
+                    name.style.cssText += ";min-width:0;overflow:hidden;text-overflow:ellipsis;";
+                    for (const node of r1.children) if (node!==name) node.style.flex = "none";
+                } else r1.style.display = "";
+            } else r1.style.display = "";
             r1._ldhAccountHtml = accountHtml;
             const bindUser = document.getElementById("ldh_username");
             if (bindUser) bindUser.addEventListener("click", refreshAllAndUpload);
@@ -3593,8 +4116,6 @@
 
                 runArCheckin(true, true);
             });
-        } else {
-            timerElement.textContent = timer;
         }
         if (getNoOauth(me.username)) r1.setAttribute("data-nooauth", "1");
         else r1.removeAttribute("data-nooauth");
@@ -3613,7 +4134,8 @@
 
             const showNote = !running && endNote && START_FAIL.indexOf(endNote) >= 0;
             const note = showNote ? ' <span style="color:#ff8a8a;">·' + esc(endNote) + "</span>" : "";
-            r4.innerHTML = progressText() + note;
+            const timerHtml = timer?'<span id="ldh_timer" style="flex:none;color:#8fe0b0;margin-left:8px;">'+esc(timer)+"</span>":"";
+            r4.innerHTML = '<span style="display:flex;justify-content:space-between;align-items:center;"><span style="overflow:hidden;text-overflow:ellipsis;">'+progressText()+note+"</span>"+timerHtml+"</span>";
         } else {
 
             r4.innerHTML = "";
@@ -4143,6 +4665,9 @@
         forumUserJob = getUser(undefined, !force && !forumIdentityAt).then(async function (u) {
             if (!u.username && accountState !== "anonymous") { render(); return; }
             const oldUser = currentLdUser(), user = normUser(u.username);
+            const priorLevel=me.trustLevel;
+            if (normUser(me.username) === user && Number.isInteger(priorLevel) && priorLevel<2 &&
+                    Number.isInteger(u.trustLevel) && u.trustLevel>=2 && forumSideTask?.user===user) forumSideTask.any=false;
             if (normUser(me.username) !== user) {
                 summary = null; summaryState = "idle"; syncState = "idle";
                 _tl3Cache = { key: "", at: 0, v: null };
@@ -4163,7 +4688,11 @@
             const saved = loadArNote();
             if (saved && arState !== "running") { arState = saved.state; arText = saved.text; arBal = saved.bal; }
             render();
-            if (forumOnly() || onlyIdentity || managedByPython()) return;
+            if (forumOnly() || onlyIdentity || managedByPython()) {
+                if (!forumOnly()) readAnyPanel(user,false).catch(()=>{});
+                return;
+            }
+            readAnyPanel(user,false).catch(()=>{});
             queueForumSide(user, !!force);
             if (isLowTL()) loadSummary(false);
             else {
@@ -4211,6 +4740,14 @@
             '<div id="ldh_notice" role="status" hidden style="font-size:10px;line-height:1.4;color:#ffb4ab;overflow-wrap:anywhere;margin-top:3px;"></div>' +
             '</div>';
         document.body.appendChild(p);
+        let anyLevelRecheckAt=0;
+        window.addEventListener("focus",()=>{
+            const user=normUser(me.username);
+            if (!user || forumOnly()) return;
+            if (!managedByPython() && anyTrustDeferred() && Date.now()-anyLevelRecheckAt>300000) {
+                anyLevelRecheckAt=Date.now(); refreshForumUser(true).catch(()=>{});
+            } else readAnyPanel(user,false).catch(()=>{});
+        });
         MODE_KEYS.forEach(function (m) { document.getElementById("ldh_" + m).addEventListener("click", function () { startMode(m); }); });
         document.getElementById("ldh_sync").addEventListener("click", function () {
 
@@ -4226,8 +4763,9 @@
                 return;
             }
 
+            if (anyTrustDeferred()) { ldhToast("AnyRouter 要求 TL2；升到 TL2 后再试。","info"); return; }
             if (getAnyBan(me.username)) clearAnyBan(me.username);
-            anyState = "running"; render(); anyOpenTab();
+            anyState = "running"; render(); try { GM_openInTab(ANY.HOST + "/profile", {active:true,insert:true,setParent:true}); } catch (_) { window.open(ANY.HOST + "/profile","_blank","noopener"); }
             setTimeout(function () { anyState = "idle"; render(); }, 3000);
         });
         enableDrag(p, document.getElementById("ldh_title"));
