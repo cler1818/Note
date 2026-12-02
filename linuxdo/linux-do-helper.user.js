@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LINUX DO 助手
 // @namespace    http://tampermonkey.net/
-// @version      1.4.7
+// @version      1.4.10
 // @description  论坛三模式 + 等级/积分 + 签到/邀请 + 私库账号/剪贴板登录 + hCaptcha 勾选与验证完成后自动提交
 // @author       cler1818
 // @homepageURL  https://github.com/cler1818/Note
@@ -23,6 +23,8 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_xmlhttpRequest
 // @grant        GM_openInTab
+// @grant        GM_getTab
+// @grant        GM_saveTab
 // @grant        GM_setClipboard
 // @grant        unsafeWindow
 // @connect      linux.do
@@ -36,9 +38,13 @@
 
 (function linuxDoHelper() {
     "use strict";
+    const ANY_MANUAL_HANDOFF="ldh_any_manual_handoff_until_v1";
+    function manualAnyHandoffActive() { return Number(gmGet(ANY_MANUAL_HANDOFF,0))>Date.now(); }
     if (location.hostname === "challenges.cloudflare.com") {
-        // Leave challenges hosted by the AnyRouter collection tab for the user.
-        if (/^https:\/\/anyrouter\.top(?:\/|$)/.test(document.referrer)) return;
+        // Leave challenges on AnyRouter and in its explicit provider handoff for the user.
+        const from=document.referrer;
+        if (/^https:\/\/anyrouter\.top(?:\/|$)/.test(from) ||
+            manualAnyHandoffActive() && (!from || /^https:\/\/connect\.linux\.do(?:\/|$)/.test(from))) return;
         cfCheckboxAssist(); return;
     }
     if (location.origin === "https://anyrouter.top" && window.top === window) {
@@ -49,6 +55,9 @@
             const id=q.get("ldh_any_flow")||h.get("ldh_any_flow")||u?.searchParams.get("ldh_any_flow")||
                 (u&&new URLSearchParams(u.hash.slice(1)).get("ldh_any_flow"));
             if (/^[a-f0-9]{32}$/.test(id||"")) sessionStorage.setItem("ldh_any_profile_tab",id);
+            else if (h.get("ar_task")==="ldh-dashboard" || q.get("ar_task")==="ldh-dashboard" ||
+                     u?.searchParams.get("ar_task")==="ldh-dashboard" || (u&&new URLSearchParams(u.hash.slice(1)).get("ar_task")==="ldh-dashboard"))
+                sessionStorage.setItem("ldh_any_profile_tab","dashboard-view");
             else if (q.get("ar_task")==="01" || u?.searchParams.get("ar_task")==="01")
                 sessionStorage.setItem("ldh_any_profile_tab","01");
         } catch (_) {}
@@ -148,6 +157,7 @@
     // 面板尺寸（像素）。
     const UI = {
         WIDTH: 265,
+        FORUM_WIDTH: 285,
         HEIGHT: 129,
         COLLAPSED_HEIGHT: 31,
         PAD_X: 8
@@ -1354,17 +1364,27 @@
                 [...w.document.querySelectorAll('[role="alert"],[data-sonner-toast]')].some(e=>visible(e) && BANNED.test(txt(e).normalize('NFKC')));
         }
 
-        function beginLogin(w) {
+        function beginLogin(w, beforeClick) {
             const { location: u, document: d } = w;
             if (u.origin !== ORIGIN || !isLogin(u)) return 'wrong_page';
             if (blocked(d)) return 'needs_verification';
             if (banned(w)) return 'account_banned';
+            const shown=e=>{
+                if (!visible(e)) return false;
+                if (!beforeClick) return true;
+                const s=w.getComputedStyle(e);
+                return s.visibility!=="hidden" && s.visibility!=="collapse" && s.opacity!=="0";
+            };
+            const providerLabel=name=>folded(name).replace(/\blinux\s*d[o0]\b/g,'linuxdo');
             const buttons = [...d.querySelectorAll('button,a[role="button"],a[href],[role="button"]')]
-                .filter(e => visible(e) && [e.getAttribute('aria-label'), txt(e)].some(name =>
-                    matches(name, 'login') || folded(name).replace(/\s+/g, '') === 'linuxdo' &&
-                    !!e.closest('form,main,[role="main"]')));
+                .filter(e => shown(e) && [e.getAttribute('aria-label'), txt(e)].some(name => {
+                    const label=providerLabel(name);
+                    return labels.login.some(value=>providerLabel(value)===label) ||
+                        label==='linuxdo' && !!e.closest('form,main,[role="main"]');
+                }));
             if (buttons.length > 1) return 'ambiguous';
             if (!buttons.length || buttons[0].matches(':disabled,[aria-disabled="true"]')) return 'loading';
+            if (beforeClick && beforeClick()!==true) return 'login_interaction_required';
             buttons[0].click();
             return 'login_started';
         }
@@ -1493,6 +1513,19 @@
             };
         }
 
+        function profileBalance(w, expectedUid) {
+            const {location:u,document:d}=w;
+            if (u.origin!==ORIGIN) return {state:"page_not_ready"};
+            if (blocked(d)) return {state:"needs_verification"};
+            if (banned(w)) return {state:"account_banned"};
+            if (isLogin(u)) return {state:"login_interaction_required"};
+            const uid=currentUid(w);
+            if (!uid) return {state:"loading"};
+            if (uid!==expectedUid) return {state:"identity_changed"};
+            const balance=profileData(w,uid)?.balance;
+            return Number.isFinite(balance) ? {state:"balance_ready",uid,balance} : {state:"loading"};
+        }
+
         function grid(doc, kind) {
             const main=doc.querySelector('main,[role="main"]');
             if (!main) return null;
@@ -1617,16 +1650,217 @@
             return {account,keys:keyInfo,usage,reserved,available,source:'official_browser',fetched_at:new Date().toISOString()};
         }
 
-        return {inspect,run,beginLogin,collect};
+        return {inspect,run,beginLogin,collect,profileBalance};
     }
 
     const ANY_DAILY = { flow:"ldh_any_profile_flow_v1", result:"ldh_any_profile_result_v1",
-        session:"ldh_any_profile_tab", pending:"ldh_any_pending_v1:", ttl:165000 };
+        session:"ldh_any_profile_tab", pending:"ldh_any_pending_v1:", dashboard:"ldh_any_dashboard_flow_v1",
+        entry:"ldh_any_entry_consent_v1",
+        ttl:165000, balanceTtl:35000, dashboardStartTtl:25000 };
+    const ANY_CONSENT_TAB = "ldhAnyRouterBasicConsent";
+    const anyBalanceUid = value=>typeof value==="string" && /^\d{1,16}$/.test(value);
+    const anyTabId = ()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
+    const anyManualPath = (path,id)=>ANY.HOST+path+"?ar_task=ldh&ldh_any_flow="+id+"#ldh_any_flow="+id;
+
+    function holdAnyManualHandoff(ms) {
+        const until=Math.max(Number(gmGet(ANY_MANUAL_HANDOFF,0))||0,Date.now()+ms);
+        gmSet(ANY_MANUAL_HANDOFF,until);
+        return Number(gmGet(ANY_MANUAL_HANDOFF,0))>=until;
+    }
+
+    function anyManualBlocked(user) {
+        return getAnyBan(user) ? "account_banned" : getNoOauth(user) ? "excluded" : "";
+    }
+
+    const anyManualProviderKey = id=>ANY_DAILY.session+":"+id+":provider";
+    const anyManualProviderStarted = id=>sessionStorage.getItem(anyManualProviderKey(id))==="1";
+    const anyDashboardPath = path=>/^\/dashboard(?:\/|$)/.test(path);
+
+    function anyFlowForConsent({id,user,day,kind}) {
+        const key=kind==="dashboard" ? ANY_DAILY.dashboard : kind==="entry" ? ANY_DAILY.entry :
+            kind==="balance" || kind==="daily" ? ANY_DAILY.flow : null;
+        if (!key) return null;
+        const ttl=kind==="balance" ? ANY_DAILY.balanceTtl : kind==="daily" ? ANY_DAILY.ttl : ANY.TTL;
+        const flow=gmGet(key,null), elapsed=Date.now()-flow?.at;
+        if (!flow || flow.id!==id || !/^[a-f0-9]{32}$/.test(id) || !user || flow.user!==user ||
+                user!==currentLdUser() || flow.day!==day || day!==todayStr() || anyManualBlocked(user) ||
+                !(elapsed>=0 && elapsed<ttl) || (kind==="daily" && flow.balanceOnly===true) ||
+                (kind==="balance" && (flow.balanceOnly!==true || !anyBalanceUid(flow.uid)))) return null;
+        return {key,flow};
+    }
+
+    function anyConnectRequest(url) {
+        let target;
+        try { target=new URL(String(url)); } catch (_) { return null; }
+        const q=target.searchParams, state=q.get("state");
+        if (target.origin!==CONNECT_HOST || target.pathname!=="/oauth2/authorize" ||
+                target.username || target.password || target.hash || [...q].length!==3 ||
+                q.getAll("client_id").length!==1 || q.get("client_id")!==ANY.CLIENT_ID ||
+                q.getAll("response_type").length!==1 || q.get("response_type")!=="code" ||
+                q.getAll("state").length!==1 || !/^[A-Za-z0-9._~-]{8,512}$/.test(state||"")) return null;
+        return {href:target.href,state};
+    }
+
+    function anyTabCall(start) {
+        return new Promise(resolve=>{
+            const timer=setTimeout(()=>resolve(null),800);
+            const finish=value=>{ clearTimeout(timer); resolve(value); };
+            try { start(finish); } catch (_) { finish(null); }
+        });
+    }
+    function readAnyConsentTab() { return anyTabCall(done=>GM_getTab(done)); }
+    async function armAnyConsent(flow,kind,state) {
+        const proof={id:flow.id,user:flow.user,day:flow.day,kind,state,nonce:anyTabId()};
+        const tab=await readAnyConsentTab();
+        const initial=anyFlowForConsent(proof);
+        if (!tab || typeof tab!=="object" || !initial || initial.flow.consentReady) return;
+        // The acknowledgement has no result; confirm the tab record before leaving AnyRouter.
+        const saved=await anyTabCall(done=>GM_saveTab({...tab,[ANY_CONSENT_TAB]:proof},()=>done(true)));
+        if (!saved) return;
+        const recorded=(await readAnyConsentTab())?.[ANY_CONSENT_TAB];
+        const current=anyFlowForConsent(proof);
+        if (recorded?.nonce===proof.nonce && recorded.state===state && current && !current.flow.consentReady) {
+            gmSet(current.key,{...current.flow,consentReady:proof.nonce});
+        }
+    }
+
+    async function forwardAnyEntryConsent(href,user,replace=false) {
+        const from=location.href, request=anyConnectRequest(href);
+        if (request && user && user===currentLdUser()) {
+            const flow={id:anyTabId(),user,day:todayStr(),at:Date.now()};
+            gmSet(ANY_DAILY.entry,flow);
+            await armAnyConsent(flow,"entry",request.state).catch(()=>{});
+        }
+        if (location.href===from) location[replace?"replace":"assign"](href);
+    }
+
+    function forwardAnyPanelLogin(flow,kind) {
+        const page=typeof unsafeWindow!=="undefined"?unsafeWindow:window;
+        const original=page.open, from=location.href;
+        if (typeof original!=="function") return;
+        let timer;
+        const restore=()=>{
+            if (timer!==undefined) clearTimeout(timer);
+            if (page.open===openConnect) page.open=original;
+        };
+        function openConnect(url) {
+            const target=anyConnectRequest(url);
+            if (!target || location.href!==from) return original.apply(page,arguments);
+            restore();
+            armAnyConsent(flow,kind,target.state).catch(()=>{}).finally(()=>{
+                if (location.href===from && anyFlowForConsent({...flow,kind})) location.assign(target.href);
+            });
+            return null;
+        }
+        page.open=openConnect;
+        if (page.open===openConnect) timer=setTimeout(restore,15000);
+    }
+
+    function basicAnyApproval(user) {
+        if (auxiliaryChallenge() || authorizedUserFromPage()!==user) return null;
+        const compact=s=>String(s||"").normalize("NFKC").replace(/\s+/g,"");
+        const body=compact(document.body?.innerText);
+        const [head,tail,...more]=body.split("将获取以下权限");
+        const app=head.split("应用信息");
+        if (app.length!==2 || !/^https:\/\/anyrouter\.top\/?AnyRouter最低2级$/i.test(app[1]) ||
+                more.length || !/^获取你的用户基本信息允许拒绝(?:PoweredbyLINUXDO)?$/i.test(tail||"")) return null;
+        const links=Array.from(document.querySelectorAll("a[href]")).filter(a=>{
+            if (!a.getClientRects().length || a.closest('[hidden],[inert],[aria-hidden="true"]') ||
+                    a.matches('[disabled],[aria-disabled="true"]')) return false;
+            const style=window.getComputedStyle(a);
+            return style.visibility==="visible" && style.opacity!=="0";
+        }).map(a=>{
+            try { return {a,url:new URL(a.getAttribute("href"),CONNECT_HOST),text:compact(a.innerText)}; }
+            catch (_) { return null; }
+        }).filter(Boolean);
+        if (!links.some(({url})=>url.href===ANY.HOST+"/")) return null;
+        const choices=(action,label)=>links.filter(({url,text})=>url.origin===CONNECT_HOST && !url.username &&
+            !url.password && !url.search && !url.hash && text===label &&
+            new RegExp("^/oauth2/"+action+"/[A-Za-z0-9_-]+$").test(url.pathname));
+        const allow=choices("approve","允许"), decline=choices("decline","拒绝");
+        if (allow.length!==1 || decline.length!==1 ||
+                allow[0].url.pathname.split("/").pop()!==decline[0].url.pathname.split("/").pop()) return null;
+        return allow[0].a;
+    }
+
+    async function connectAnyConsent() {
+        if (window.top!==window || location.origin!==CONNECT_HOST) return;
+        const request=anyConnectRequest(location.href);
+        const proof=request && (await readAnyConsentTab())?.[ANY_CONSENT_TAB];
+        if (!proof || request.state!==proof.state || !/^[a-f0-9]{32}$/.test(proof.nonce||"")) return;
+        const key=anyManualProviderKey(proof.id)+":allowed";
+        if (sessionStorage.getItem(key)==="1") return;
+        await waitAndClick(()=>{
+            if (location.href!==request.href || sessionStorage.getItem(key)==="1" ||
+                    anyFlowForConsent(proof)?.flow.consentReady!==proof.nonce) return null;
+            const allow=basicAnyApproval(proof.user);
+            if (allow) sessionStorage.setItem(key,"1");
+            return allow;
+        },5000);
+    }
+
+    function returnAnyManualTab(id,target) {
+        const {pathname,search}=location;
+        if (target==="/dashboard" ? anyDashboardPath(pathname) : /^\/profile\/?$/.test(pathname)) return false;
+        if (!/^\/(?:profile\/?|console\/?|dashboard(?:\/overview)?\/?)?$/.test(pathname)) return false;
+        const query=new URLSearchParams(search);
+        if (query.has("code") || query.has("error") || !anyManualProviderStarted(id)) return false;
+        const key=anyManualProviderKey(id)+":return";
+        if (sessionStorage.getItem(key)==="1") return false;
+        sessionStorage.setItem(key,"1");
+        location.replace(anyManualPath(target,id));
+        return true;
+    }
+
+    async function anyManagedProvider(api,flow,kind) {
+        const key=anyManualProviderKey(flow.id);
+        try {
+            if (sessionStorage.getItem(key)==="1") return "login_started";
+            return await navigator.locks.request("ldh-any-provider:"+flow.id,{ifAvailable:true},lock=>{
+                if (!lock) return "loading";
+                const live=anyFlowForConsent({...flow,kind}), claim="ldh_any_provider_claim_v1:"+kind;
+                if (!live) return "login_interaction_required";
+                if (live.flow.consentReady || localStorage.getItem(claim)===flow.id) return "login_started";
+                return api.beginLogin(window,()=>{
+                    if (kind!=="daily" && !holdAnyManualHandoff(ANY.TTL)) return false;
+                    localStorage.setItem(claim,flow.id);
+                    sessionStorage.setItem(key,"1");
+                    try { forwardAnyPanelLogin(flow,kind); } catch (_) {}
+                    return true;
+                });
+            });
+        } catch (_) { return "login_interaction_required"; }
+    }
+
+    function openAnyDashboardTab(user) {
+        if (!user || user!==currentLdUser() || anyManualBlocked(user) || anyTrustDeferred()) return false;
+        const id=anyTabId(), route=anyManualPath("/dashboard",id);
+        gmSet(ANY_DAILY.dashboard,{id,user,day:todayStr(),at:Date.now()});
+        if (gmGet(ANY_DAILY.dashboard,null)?.id!==id) return false;
+        try { GM_openInTab(route,{active:true,insert:true,setParent:true}); }
+        catch (_) { window.open(route,"_blank","noopener"); }
+        return true;
+    }
+
+    async function anyDashboardLogin(flow) {
+        const api=anyPageReader();
+        while (gmGet(ANY_DAILY.dashboard,null)?.id===flow.id && currentLdUser()===flow.user &&
+               todayStr()===flow.day && Date.now()-flow.at<ANY.TTL && !anyManualBlocked(flow.user)) {
+            const started=anyManualProviderStarted(flow.id);
+            if (!started && Date.now()-flow.at>=ANY_DAILY.dashboardStartTtl) return;
+            const state=api.inspect(window).state;
+            if (["needs_verification","account_banned","wrong_site"].includes(state)) return;
+            if (state==="needs_login") {
+                if (!started && !["loading","login_started"].includes(await anyManagedProvider(api,flow,"dashboard"))) return;
+            } else if (started && (anyDashboardPath(location.pathname) || returnAnyManualTab(flow.id,"/dashboard"))) return;
+            await new Promise(resolve=>setTimeout(resolve,300));
+        }
+    }
 
     function anyOwnsFlow(flow) {
         return !!flow && /^[a-f0-9]{32}$/.test(flow.id) &&
             gmGet(ANY_DAILY.flow,null)?.id === flow.id && currentLdUser() === flow.user &&
-            flow.day === todayStr() && Date.now() - flow.at < ANY_DAILY.ttl;
+            flow.day === todayStr() && Date.now() - flow.at < (flow.balanceOnly===true ? ANY_DAILY.balanceTtl : ANY_DAILY.ttl);
     }
 
     async function anyProfileTab(id) {
@@ -1635,6 +1869,31 @@
         const api=anyPageReader();
         const fail=state=>{ if (anyOwnsFlow(flow)) gmSet(ANY_DAILY.result,{id,user:flow.user,day:flow.day,state}); };
         const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+        if (flow.balanceOnly===true) {
+            if (!anyBalanceUid(flow.uid)) { fail("identity_unconfirmed"); return; }
+            let waitingForLogin=false;
+            while (anyOwnsFlow(flow) && Date.now()<flow.at+ANY_DAILY.balanceTtl-1500) {
+                const excluded=anyManualBlocked(flow.user);
+                if (excluded) { fail(excluded); return; }
+                const view=api.profileBalance(window,flow.uid);
+                if (view.state==="balance_ready") {
+                    if (anyOwnsFlow(flow)) gmSet(ANY_DAILY.result,{id,user:flow.user,day:flow.day,
+                        state:view.state,uid:view.uid,balance:view.balance,observed_at:new Date().toISOString()});
+                    return;
+                }
+                if (view.state==="login_interaction_required") {
+                    waitingForLogin=true;
+                    const outcome=await anyManagedProvider(api,flow,"balance");
+                    if (outcome==="ambiguous" || outcome==="login_interaction_required") { fail("login_interaction_required"); return; }
+                    if (outcome!=="loading" && outcome!=="login_started") { fail(outcome); return; }
+                } else if (view.state!=="loading") { fail(view.state); return; }
+                else if (returnAnyManualTab(id,"/profile")) return;
+                if (!waitingForLogin && !anyManualProviderStarted(id) && Date.now()-flow.at>=13500) break;
+                await wait(300);
+            }
+            fail(waitingForLogin || anyManualProviderStarted(id) ? "login_interaction_required" : "page_not_ready");
+            return;
+        }
         const marker=(field,write)=> {
             const key=ANY_DAILY.session+":"+id+":"+field;
             if (write) sessionStorage.setItem(key,"1");
@@ -1647,9 +1906,11 @@
             if (view.state==="needs_login" && !marker("login")) {
                 // Keep this across OAuth redirects; do not submit a second login.
                 marker("login",true);
-                const outcome=api.beginLogin(window);
+                const outcome=await anyManagedProvider(api,flow,"daily");
                 if (outcome==="loading") sessionStorage.removeItem(ANY_DAILY.session+":"+id+":login");
                 else if (outcome!=="login_started") { fail(outcome); return; }
+            } else if (view.state==="wrong_page" && returnAnyManualTab(id,"/profile")) {
+                return;
             } else if (view.state==="wrong_page" && !marker("return") &&
                        ["/dashboard/overview","/console"].includes(location.pathname)) {
                 marker("return",true);
@@ -1678,15 +1939,23 @@
         fail(marker("login")?"login_interaction_required":"page_not_ready");
     }
 
-    async function openAnyDailyTab(user,status) {
+    async function openAnyDailyTab(user,status,{balanceOnly=false}={}) {
+        if (balanceOnly && !anyBalanceUid(status?.uid)) return {state:"identity_unconfirmed"};
+        if (balanceOnly && (user!==currentLdUser() || status.day!==todayStr())) return null;
+        if (balanceOnly) {
+            const excluded=anyManualBlocked(user) || (anyTrustDeferred() ? "excluded" : "");
+            if (excluded) return {state:excluded};
+        }
         const old=gmGet(ANY_DAILY.flow,null);
         if (anyOwnsFlow(old)) return null;
-        const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
+        const id=anyTabId();
         const flow={id,user,day:status.day,uid:status.uid,observeOnly:status.state==="observe_only",at:Date.now()};
+        if (balanceOnly) flow.balanceOnly=true;
         gmSet(ANY_DAILY.flow,flow);
         let handle;
         try {
-            handle=GM_openInTab(ANY.HOST+"/profile?ar_task=ldh#ldh_any_flow="+id,{active:false,insert:true,setParent:true});
+            const route=balanceOnly ? anyManualPath("/profile",id) : ANY.HOST+"/profile?ar_task=ldh#ldh_any_flow="+id;
+            handle=GM_openInTab(route,{active:false,insert:true,setParent:true});
             return await new Promise(resolve=>{
                 let done=false, off=()=>{}, timer, interval;
                 const finish=result=>{
@@ -1700,7 +1969,7 @@
                 };
                 off=watchSharedFlow(ANY_DAILY.result,check);
                 interval=setInterval(check,1100);
-                timer=setTimeout(()=>finish(null),ANY_DAILY.ttl);
+                timer=setTimeout(()=>finish(null),balanceOnly ? ANY_DAILY.balanceTtl : ANY_DAILY.ttl);
                 check();
             });
         } finally {
@@ -1714,7 +1983,9 @@
     if (location.hostname === "anyrouter.top") {
         const marker=sessionStorage.getItem(ANY_DAILY.session);
         if (marker) {
-            if (marker!=="01") anyProfileTab(marker).catch(()=>{});
+            const dashboard=gmGet(ANY_DAILY.dashboard,null);
+            if (dashboard?.id===marker) anyDashboardLogin(dashboard).catch(()=>{});
+            else if (marker!=="01" && marker!=="dashboard-view") anyProfileTab(marker).catch(()=>{});
             return;
         }
         const LD_U = currentLdUser();
@@ -2423,7 +2694,7 @@
                     if (mountTimer) { clearTimeout(mountTimer); mountTimer = null; }
                     attempts++;
                     markAutoLogin(ANY.AUTOKEY);
-                    const clicked = await anyClickLoginButton();
+                    const clicked = await anyClickLoginButton(ldUser);
                     if (stopped) return;
                     if (clicked) { stop(true); return; }
                     if (attempts >= 3) { stop(false); return; }
@@ -2446,7 +2717,7 @@
             step();
         });
     }
-    async function anyClickLoginButton() {
+    async function anyClickLoginButton(ldUser) {
         if (location.hostname !== "anyrouter.top" || !anyIsEntryPath()) return false;
         const page = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
         const originalOpen = page.open, dismissed = new WeakSet();
@@ -2457,13 +2728,10 @@
             if (installedOpen && page.open === installedOpen) page.open = originalOpen;
         }
         function openForLogin(url) {
-            let target = null;
-            try { target = new URL(String(url), location.href); } catch (_) {}
-            if (target && target.origin === CONNECT_HOST && target.pathname === "/oauth2/authorize" &&
-                target.searchParams.get("response_type") === "code" &&
-                target.searchParams.get("client_id") === ANY.CLIENT_ID && target.searchParams.get("state")) {
+            const target=anyConnectRequest(url);
+            if (target && !forwarded) {
                 forwarded = true;
-                location.assign(target.href);
+                forwardAnyEntryConsent(target.href,ldUser).catch(()=>{});
                 return null;
             }
             return originalOpen.apply(page, arguments);
@@ -2520,7 +2788,8 @@
             const st = await fetchTimed("/api/oauth/state", { credentials: "include", cache: "no-store" }).then(function (r) { return r.json(); }).catch(function () { return null; });
             const state = st && st.data;
             if (!state) return;
-            location.replace(CONNECT_HOST + "/oauth2/authorize?response_type=code&client_id=" + encodeURIComponent(cid) + "&state=" + encodeURIComponent(state));
+            const target=CONNECT_HOST+"/oauth2/authorize?response_type=code&client_id="+encodeURIComponent(cid)+"&state="+encodeURIComponent(state);
+            await forwardAnyEntryConsent(target,currentLdUser(),true);
         } catch (_) {}
     }
 
@@ -2570,9 +2839,7 @@
 
     // Connect 授权和等级同步。
     if (location.hostname === "connect.linux.do") {
-        if (location.pathname === "/oauth2/authorize") {
-
-            const cid = new URLSearchParams(location.search).get("client_id") || "";
+        function runLegacyConnectAuthorization(cid) {
             const expectedUser = function () { const f = gmGet(AR.FLOW, null); return cid === AR.CLIENT_ID ? normUser(f?.expectedUser || currentLdUser()) : currentLdUser(); };
             const correctUser = function () { return !!expectedUser() && authorizedUserFromPage() === expectedUser(); };
             const markLevelHere = function () {
@@ -2628,6 +2895,12 @@
                     }) || null;
                 }, 180000);
             }
+        }
+        if (location.pathname === "/oauth2/authorize") {
+            const clientIds=new URLSearchParams(location.search).getAll("client_id");
+            const cid=clientIds[0]||"";
+            if (clientIds.includes(ANY.CLIENT_ID)) connectAnyConsent().catch(()=>{});
+            else runLegacyConnectAuthorization(cid);
             return;
         }
 
@@ -2778,7 +3051,6 @@
     let syncState = "idle", syncAt = 0;
     let forumIdentityAt = 0, agentObservedAt = 0, infoUploadJob = null;
     let arState = "idle", arText = "", arBal = "";
-    let anyState = "idle";
     let me = { username: "", trustLevel: null };
     let summary = null, summaryState = "idle";
     let ldc = { state: "idle", value: "", msg: "" };
@@ -2833,15 +3105,39 @@
         forumRecoveryAt = Date.now();
         refreshForumUser(false).catch(function () {});
     }
-    let anyPanel={user:"",day:""}, anyPanelRead=null, anyPanelReadAt=0, anyPanelReadKey="";
+    const ANY_PANEL_CACHE = { receipt:"ldh_any_panel_receipt_v1:", balance:"ldh_any_panel_balance_v1:" };
+    let anyPanel={user:"",day:""}, anyPanelRead=null, anyPanelReadAt=0, anyPanelReadKey="", anyBalanceJob=null;
+    function anyPanelOwner(user) {
+        return !!user && accountState==="authenticated" && normUser(me.username)===user && currentLdUser()===user;
+    }
+    function readAnyPanelCache(kind,user) {
+        const row=gmGet(ANY_PANEL_CACHE[kind]+user,null);
+        return row?.user===user && row.day===todayStr() ? row : null;
+    }
+    function rememberAnyPanelBalance(user,value) {
+        const now=Date.now(), day=todayStr(now), at=Date.parse(value.observed_at);
+        if (!anyPanelOwner(user) || value.day!==day || !anyBalanceUid(value.uid) ||
+                !Number.isFinite(value.balance) || !sameServiceDay(at,now)) return false;
+        const previous=readAnyPanelCache("balance",user);
+        if (previous?.uid===value.uid && (previous.at>at || previous.at===at &&
+                previous.source==="official" && value.source==="website")) return true;
+        gmSet(ANY_PANEL_CACHE.balance+user,{user,day,uid:value.uid,balance:value.balance,at,source:value.source});
+        return true;
+    }
     function setAnyPanel(user,value) {
-        if (normUser(me.username)!==user) return;
+        if (!anyPanelOwner(user)) return;
         anyPanel={...value,user,day:todayStr()};
+        if (value.day===anyPanel.day && ["confirmed","excluded"].includes(value.state)) {
+            gmSet(ANY_PANEL_CACHE.receipt+user,anyPanel);
+            if (value.state==="confirmed") rememberAnyPanelBalance(user,{...value,source:"website"});
+        }
         render();
     }
     async function readAnyPanel(user, force) {
         const day=todayStr(), key=user+"/"+day;
-        if (!user || getAnyBan(user)) return null;
+        if (!anyPanelOwner(user) || getAnyBan(user)) return null;
+        const saved=readAnyPanelCache("receipt",user);
+        if (!force && saved) return saved;
         if (anyPanelReadKey===key && anyPanelRead) return anyPanelRead;
         if (!force && anyPanelReadKey===key && Date.now()-anyPanelReadAt<25000) return null;
         anyPanelReadKey=key; anyPanelReadAt=Date.now();
@@ -2855,13 +3151,45 @@
         finally { if (anyPanelRead===request) anyPanelRead=null; }
     }
 
+    function refreshAnyBalance() {
+        const user=normUser(me.username), day=todayStr();
+        if (anyBalanceJob?.user===user) return anyBalanceJob.promise;
+        if (!anyPanelOwner(user)) { ldhToast("论坛账号未确认，请先登录。","info"); return; }
+        if (getAnyBan(user) || getNoOauth(user) || anyTrustDeferred() || forumOnly()) return;
+        const job={user,promise:null};
+        anyBalanceJob=job;
+        job.promise=Promise.resolve().then(async ()=>{
+            render();
+            const status=await readAnyPanel(user,true) || readAnyPanelCache("receipt",user);
+            if (!anyPanelOwner(user) || todayStr()!==day) return;
+            if (!status || status.state==="excluded" || !anyBalanceUid(status.uid)) {
+                ldhToast("查询站未确认关联的 AnyRouter 账号，无法核验余额。","info"); return;
+            }
+            const result=await openAnyDailyTab(user,{day,uid:status.uid},{balanceOnly:true});
+            if (!anyPanelOwner(user) || todayStr()!==day) return;
+            if (result?.state==="balance_ready" && result.user===user && result.uid===status.uid && result.day===day &&
+                    rememberAnyPanelBalance(user,{...result,source:"official"})) {
+                ldhToast("Any 当前余额已刷新。","success"); return;
+            }
+            if (result?.state==="account_banned") saveAnyBan(user,"用户已被封禁");
+            const message={account_banned:"AnyRouter 账号已封禁",needs_verification:"官网要求手动验证，请从顶部 Any 打开官网",
+                login_interaction_required:"请在官网完成登录后再刷新",identity_changed:"官网登录账号与查询站绑定不一致",
+                identity_unconfirmed:"查询站未确认关联的 AnyRouter 账号",page_not_ready:"AnyRouter 个人页未就绪"};
+            ldhToast(message[result?.state]||"本次未读到 Any 当前余额，请稍后重试。","info");
+        }).catch(()=>ldhToast("Any 当前余额读取失败，请稍后重试。","error")).finally(()=>{
+            if (anyBalanceJob===job) { anyBalanceJob=null; render(); }
+        });
+        return job.promise;
+    }
+
     function anyTrustDeferred(level=me.trustLevel) {
         return accountState==="authenticated" && Number.isInteger(level) && level>=0 && level<2;
     }
     async function collectForumAny(task, current) {
-        if (!current() || getAnyBan(task.user)) return;
+        if (!current() || !anyPanelOwner(task.user) || getAnyBan(task.user)) return;
         const user=task.user, day=todayStr();
-        if (anyPanel.user===user && anyPanel.day===day && ["confirmed","excluded"].includes(anyPanel.state)) return;
+        if (readAnyPanelCache("receipt",user) ||
+                anyPanel.user===user && anyPanel.day===day && ["confirmed","excluded"].includes(anyPanel.state)) return;
         const status=await readAnyPanel(user,true);
         if (!current() || managedByPython() || status?.state==="confirmed" || status?.state==="excluded" || getNoOauth(user)) return;
         if (anyTrustDeferred()) { setAnyPanel(user,{state:"trust_level_required"}); return; }
@@ -2889,24 +3217,32 @@
                 result.any.uid!==pending.uid || result.any.day!==todayStr()) throw new Error("AnyRouter 回执未确认");
             gmDel(key); setAnyPanel(user,result.any);
         } catch (_) {
-            setAnyPanel(user,{state:"upload_pending",balance:pending.snapshot?.account?.balance});
+            rememberAnyPanelBalance(user,{...pending,balance:pending.snapshot?.account?.balance,source:"official"});
+            setAnyPanel(user,{state:"upload_pending"});
         }
     }
     function anyBalanceSpan() {
         const user=normUser(me.username);
-        if (!user) return "";
-        const row=anyPanel.user===user && anyPanel.day===todayStr()?anyPanel:{};
+        const owned=anyPanelOwner(user), receipt=owned && readAnyPanelCache("receipt",user);
+        const row=owned && anyPanel.user===user && anyPanel.day===todayStr()?anyPanel:(receipt||{});
+        const cached=owned && readAnyPanelCache("balance",user);
+        const banned=owned && getAnyBan(user), excluded=owned && (row.state==="excluded" || getNoOauth(user));
+        const balance=!banned && !excluded && !forumOnly() && cached && (!receipt?.uid || receipt.uid===cached.uid)
+            ? cached.balance : null;
         const descriptions={confirmed:"已同步查询站 · 当前余额", collecting:"正在读取官网",
             account_banned:"AnyRouter 账号已封禁",excluded:"该账号不参与 AnyRouter 自动签到",
             needs_verification:"官网要求手动验证", observe_only:"上一笔签到未确认",
             upload_pending:"已读到当前余额，待上传", login_interaction_required:"需要完成官网登录",
             attempted_today:"已经提交，等待官网确认", result_unconfirmed:"已经提交，等待官网确认",
             page_not_ready:"官网个人页未就绪", incomplete_snapshot:"官网资料未读全",trust_level_required:"AnyRouter 要求 TL2，达到后自动尝试"};
-        const text=getAnyBan(user)?"已封禁":(row.state==="excluded"||getNoOauth(user))?"—":
-            Number.isFinite(row.balance)?"$"+row.balance.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}):
-            anyTrustDeferred()?"待 TL2":row.state==="collecting"?"获取中":"—";
-        return '<span id="ldh_any_balance" style="color:'+(Number.isFinite(row.balance)?"#8fe0b0":"#aaa")+
-            ';" title="'+esc(descriptions[row.state]||(anyTrustDeferred()?descriptions.trust_level_required:"AnyRouter 当前余额"))+'">'+SP3+"Any："+esc(text)+"</span>";
+        const verified=Number.isFinite(balance);
+        const text=banned?"已封禁":verified?"$"+balance.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}):"?";
+        const hint=banned?descriptions.account_banned:excluded?descriptions.excluded:
+            anyBalanceJob?.user===user?"正在读取官网":forumOnly()?"本次仅处理论坛":
+            cached?.source==="official" && verified && row.state==="confirmed"?"已从官网读取 · 当前余额":
+            descriptions[row.state]||(anyTrustDeferred()?descriptions.trust_level_required:"AnyRouter 当前余额");
+        return '<span id="ldh_any_balance" style="cursor:pointer;color:'+(banned?"#ff8a8a":verified?"#8fe0b0":"#888")+
+            ';" title="'+esc(hint+(owned&&!banned&&!excluded&&!anyTrustDeferred()&&!forumOnly()?"；点击刷新":""))+'">'+SP3+"Any："+esc(text)+"</span>";
     }
 
     function queueForumSide(user, force) {
@@ -2919,15 +3255,17 @@
         const task = forumSideTask;
         if (!task || task.busy || task.credit && task.agent && task.any || managedByPython() || !forumSideReady()) return;
         if (normUser(me.username) !== task.user) { forumSideTask = null; return; }
-        const current = function () { return forumSideTask === task && normUser(me.username) === task.user; };
+        const current = function () { return forumSideTask === task && accountState==="authenticated" && normUser(me.username) === task.user; };
         task.busy = true;
         Promise.resolve().then(async function () {
             if (!current() || !forumSideReady()) return;
             if (!task.sync) { task.sync = true; sync(); }
             if (!task.credit) {
                 task.credit = true;
-                try { const result = await refreshCredit(false); if (result?.deferred) task.credit = false; }
-                catch (error) { if (error?.sideDeferred) task.credit = false; }
+                if (!todayLdcBalance(task.user)) {
+                    try { const result = await refreshCredit(false); if (result?.deferred) task.credit = false; }
+                    catch (error) { if (error?.sideDeferred) task.credit = false; }
+                }
             }
             if (!current() || managedByPython() || !forumSideReady()) return;
             if (!task.agent) {
@@ -2977,9 +3315,10 @@
             }
             publishHealth();
         });
-        let collectionDay = todayStr();
+        let collectionDay = todayStr(), panelDay = collectionDay;
         setInterval(function () {
             const day = todayStr();
+            if (day !== panelDay) { panelDay = day; render(); }
             if (day !== collectionDay && !managedByPython() && !running && forumSideReady()) {
                 collectionDay = day; refreshForumUser(true).catch(function () {});
             }
@@ -3021,6 +3360,10 @@
             if (v && sameServiceDay(v.at, Date.now()) && v.v) return v;
         } catch (_) {}
         return null;
+    }
+    function todayLdcBalance(user, saved=currentForumSuccess(user)) {
+        const value=saved.ldc ?? readCreditCache(user)?.v;
+        return typeof value==="string" && /^\d{1,18}(?:\.\d{1,8})?$/.test(value) ? value : "";
     }
     function writeCreditCache(u, val, at) { at = at || Date.now(); gmSet(creditBalKey(u), JSON.stringify({ v: val, at: at, day: todayStr(at) })); }
 
@@ -4014,39 +4357,29 @@
         return '<span style="color:#8fe0b0;">' + SP3 + "TL" + tl + "</span>";
     }
 
-    function ldcSpan() {
-        if (!me.username) return "";
-        if (forumOnly()) return '<span style="color:#aaa;" title="本次由 BAT 运行，仅处理论坛阅读/点赞">' + SP3 + "LDC：跳过</span>";
-        const base = '<span id="ldh_ldc" data-ldc-state="' + esc(ldc.state) + '" style="cursor:pointer;';
-
-        if (ldc.state === "level_required") return base + 'color:#ff8a8a;" title="' + esc(ldc.msg) + '">' + SP3 + "LDC：？</span>";
-        if (ldc.state === "ok") {
-            return base + 'color:#8fe0b0;" title="' + esc(ldc.msg || "可用 LINUX DO Credits，点击刷新") + '">' + SP3 + "LDC：" + esc(ldc.value) + "</span>";
-        }
-        if (ldc.state === "loading") return base + 'color:#e0c060;" title="' + esc(ldc.msg || "读取中") + '">' + SP3 + (/等待.*验证/.test(ldc.msg) ? "LDC：待验证" : "LDC：获取中") + "</span>";
-        if (ldc.state === "mismatch") return base + 'color:#ff8a8a;" title="' + esc(ldc.msg) + '">' + SP3 + "LDC：账号不符</span>";
-        if (ldc.state === "fail") return base + 'color:#ff8a8a;" title="' + esc(ldc.msg || "读取失败，点击重试") + '">' + SP3 + "LDC：失败</span>";
+    function ldcSpan(user, saved) {
+        const only=forumOnly(), value=!only && user ? todayLdcBalance(user,saved) : "";
+        let state=ldc.state;
+        if (only) state="idle";
+        else if (state==="idle" || state==="ok") state=value?"ok":"idle";
         const pending = !forumSurfaceReady() || !forumStableAt || Date.now() - forumStableAt < 8000 || !forumAuthAt;
-        return base + 'color:#888;" title="' + esc(ldc.msg || (pending ? "论坛就绪后读取 Credit 积分" : "点击读取 Credit 积分")) + '">' + SP3 +
-            (pending ? "LDC：待论坛就绪" : managedByPython() && !sideAllowed ? "LDC：待调用" : "LDC：点击获取") + "</span>";
+        const hint=only?"本次仅处理论坛":ldc.msg && ldc.state!=="ok"?ldc.msg:
+            value?"当天已核验的 Credit 积分":pending?"论坛就绪后读取 Credit 积分":
+            managedByPython()&&!sideAllowed?"等待 Python 调用":"可用 LINUX DO Credits";
+        return '<span id="ldh_ldc" data-ldc-state="'+esc(state)+'" style="cursor:pointer;color:'+(value?"#8fe0b0":"#888")+
+            ';" title="'+esc(hint+(only?"":"；点击刷新"))+'">'+SP3+"LDC："+esc(value||"?")+"</span>";
     }
 
-    function arSpan() {
-        if (!me.username) return "";
-        if (forumOnly()) return '<span style="color:#aaa;" title="本次由 BAT 运行，仅处理论坛阅读/点赞">' + SP3 + "Agent：跳过</span>";
-        const base = '<span id="ldh_arbal" style="cursor:pointer;';
-        if (!oauthRetrying && getNoOauth(me.username)) {
-            return base + 'color:#ff8a8a;" title="' + esc(NO_OAUTH_MSG + "；点击 Agent 手动重试，成功后解除青春版") + '">' + SP3 + "Agent：青春版</span>";
-        }
-        if (arState === "running") return base + 'color:#e0c060;" title="' + esc(arText || "签到中") + '">' + SP3 + "Agent：获取中</span>";
-        if (arState === "pending") return base + 'color:#e0c060;" title="' + esc(arText || "签到已成功，余额读取失败，点击重试") + '">' + SP3 + "Agent：待刷新</span>";
-        if (arState === "fail") return base + 'color:#ff8a8a;" title="' + esc(arText || "签到失败") + '">' + SP3 + "Agent：失败</span>";
-        if (arState === "ok" && arBal) return base + 'color:#8fe0b0;" title="' + esc(arText + "；点击重新登录签到") + '">' + SP3 + "Agent：" + esc(arBal) + "</span>";
-        if (arState === "ok") return base + 'color:#e0c060;" title="今日登录签到已处理，未取得余额，点击重试">' + SP3 + "Agent：待刷新</span>";
+    function arSpan(user, saved) {
+        const only=forumOnly(), denied=user && !oauthRetrying && getNoOauth(user);
+        const value=!only && !denied ? saved.agent : "";
         const pending = !forumSurfaceReady() || !forumStableAt || Date.now() - forumStableAt < 8000 || !forumAuthAt;
-        const automatic = forumSideTask && forumSideTask.user === normUser(me.username) && !forumSideTask.agent;
-        return base + 'color:#888;" title="' + esc(pending ? "论坛就绪后自动读取 Agent" : managedByPython() && !sideAllowed ? "等待 Python 调用" : automatic ? "等待 LDC 完成后自动读取 Agent" : "点击签到") + '">' + SP3 +
-            (pending ? "Agent：待论坛就绪" : managedByPython() && !sideAllowed ? "Agent：待调用" : automatic ? "Agent：待获取" : "Agent：点击获取") + "</span>";
+        const hint=only?"本次仅处理论坛":denied?NO_OAUTH_MSG:
+            arState!=="idle" && arState!=="ok" && arText?arText:value?"当天已核验的 Agent 余额":
+            pending?"论坛就绪后自动读取 Agent":managedByPython()&&!sideAllowed?"等待 Python 调用":
+            forumSideTask?.user===user&&!forumSideTask.agent?"等待 LDC 完成后自动读取 Agent":"Agent 余额";
+        return '<span id="ldh_arbal" style="cursor:pointer;color:'+(value?"#8fe0b0":"#888")+
+            ';" title="'+esc(hint+(only?"":"；点击刷新"))+'">'+SP3+"Agent："+esc(value||"?")+"</span>";
     }
 
     const START_FAIL = ["未登录", "无CSRF"];
@@ -4084,6 +4417,29 @@
         const shown = joined.length > ERR_MAXLEN ? joined.slice(0, ERR_MAXLEN) + "…" : joined;
         return '<span style="color:#ff8a8a;" title="' + esc(full) + '">' + esc(shown) + "</span>";
     }
+    function fitAccountRow(row) {
+        const width = row?.clientWidth;
+        if (!width) return;
+        row.style.display = "";
+        row.style.flexWrap = "";
+        row.style.height = "14px";
+        row.style.fontSize = "9px";
+        const fullWidth = row.scrollWidth;
+        if (fullWidth <= width) return;
+        row.style.fontSize = Math.max(8, Math.floor((width - 2) * 900 / fullWidth) / 100) + "px";
+        if (row.scrollWidth <= width) return;
+        const name = document.getElementById("ldh_username");
+        if (!name) return;
+        row.style.display = "flex";
+        name.style.minWidth = "0";
+        name.style.overflow = "hidden";
+        name.style.textOverflow = "ellipsis";
+        for (const node of row.children) if (node !== name) node.style.flex = "none";
+        if (row.scrollWidth > width) {
+            row.style.flexWrap = "wrap";
+            row.style.height = "auto";
+        }
+    }
     function render() {
         const r1 = document.getElementById("ldh_r1"); if (!r1) return;
         document.documentElement.setAttribute("data-ldh-account-state", accountState);
@@ -4092,30 +4448,24 @@
         const timer = running && M ? "⏱ " + mmss(Math.min(elapsed(), totalMs())) : frozenTimer;
 
         const nameHtml = me.username ? '<span id="ldh_username" style="cursor:pointer;color:inherit;" title="点击更新全部账号信息并同步网站">' + esc(me.username) + "</span>" : '<span style="color:#ff8a8a;">' + esc(accountLabel()) + "</span>";
-        const accountHtml = nameHtml + tlBadge() + ldcSpan() + arSpan() + anyBalanceSpan();
+        const user = accountState==="authenticated" ? normUser(me.username) : "";
+        const saved = user ? currentForumSuccess(user) : {};
+        const accountHtml = nameHtml + tlBadge() + ldcSpan(user,saved) + arSpan(user,saved) + anyBalanceSpan();
         if (r1._ldhAccountHtml !== accountHtml) {
             r1.innerHTML = accountHtml;
-            r1.style.display = "";
-            r1.style.fontSize = "9px";
-            if (r1.clientWidth && r1.scrollWidth > r1.clientWidth) {
-                r1.style.fontSize = Math.max(8, Math.floor((r1.clientWidth-2)*9/r1.scrollWidth*100)/100)+"px";
-                if (r1.scrollWidth > r1.clientWidth && document.getElementById("ldh_username")) {
-                    r1.style.display = "flex";
-                    const name = document.getElementById("ldh_username");
-                    name.style.cssText += ";min-width:0;overflow:hidden;text-overflow:ellipsis;";
-                    for (const node of r1.children) if (node!==name) node.style.flex = "none";
-                } else r1.style.display = "";
-            } else r1.style.display = "";
+            fitAccountRow(r1);
             r1._ldhAccountHtml = accountHtml;
             const bindUser = document.getElementById("ldh_username");
             if (bindUser) bindUser.addEventListener("click", refreshAllAndUpload);
             const bindLdc = document.getElementById("ldh_ldc");
-            if (bindLdc) bindLdc.addEventListener("click", function () { refreshCredit(true); });
+            if (bindLdc && !forumOnly()) bindLdc.addEventListener("click", function () { refreshCredit(true); });
             const bindAr = document.getElementById("ldh_arbal");
-            if (bindAr) bindAr.addEventListener("click", function () {
+            if (bindAr && !forumOnly()) bindAr.addEventListener("click", function () {
 
                 runArCheckin(true, true);
             });
+            const bindAny = document.getElementById("ldh_any_balance");
+            if (bindAny) bindAny.addEventListener("click", function () { refreshAnyBalance(); });
         }
         if (getNoOauth(me.username)) r1.setAttribute("data-nooauth", "1");
         else r1.removeAttribute("data-nooauth");
@@ -4156,12 +4506,6 @@
             }
         }
 
-        const nb = document.getElementById("ldh_any");
-        if (nb) {
-            const ban = getAnyBan(me.username);
-            if (ban) { nb.textContent = "Any!"; nb.style.background = "#b42318"; nb.title = "AnyRouter：" + ban.message + "\n点击=清除封禁标记并重试登录"; }
-            else { nb.textContent = "Any"; nb.style.background = anyState === "running" ? "#a07d2a" : "#666"; nb.title = "AnyRouter"; }
-        }
     }
     function markButtons(mode) {
         MODE_KEYS.forEach(function (m) {
@@ -4191,6 +4535,7 @@
         const body = document.getElementById("ldh_body"), ic = document.getElementById("ldh_min"), p = document.getElementById("ldh_panel");
         const collapsed = manualMin || composerMin;
         if (body) body.style.display = collapsed ? "none" : "block";
+        if (body && !collapsed) fitAccountRow(document.getElementById("ldh_r1"));
         if (ic) ic.textContent = collapsed ? "＋" : "－";
         if (p) {
             p.style.height = collapsed ? UI.COLLAPSED_HEIGHT + "px" : "auto";
@@ -4709,19 +5054,23 @@
         const p = document.createElement("div"); p.id = "ldh_panel";
 
         p.style.cssText = "position:fixed;bottom:18px;left:16px;z-index:999999;background:rgba(18,18,18,0.86);color:#fff;" +
-            "padding:2px " + UI.PAD_X + "px 9px " + UI.PAD_X + "px;border-radius:9px;width:" + UI.WIDTH + "px;box-sizing:border-box;" +
+            "padding:2px " + UI.PAD_X + "px 9px " + UI.PAD_X + "px;border-radius:9px;width:" + UI.FORUM_WIDTH + "px;box-sizing:border-box;" +
             "max-width:calc(100vw - 32px);" +
             "font-size:10px;line-height:14px;box-shadow:0 6px 16px rgba(0,0,0,0.4);overflow:visible;";
         const rowCss = "white-space:nowrap;text-overflow:ellipsis;overflow:hidden;height:14px;min-height:14px;line-height:14px;";
         const btnCss = "flex:1;padding:8px 2px;border:none;border-radius:6px;color:#fff;cursor:pointer;font-size:11px;line-height:14px;box-sizing:border-box;white-space:nowrap;";
-        const smallBtnCss = "padding:3px 5px;border:none;border-radius:4px;cursor:pointer;font-size:9px;margin-left:4px;white-space:nowrap;flex-shrink:0;";
+        const smallBtnCss = "display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:16px;" +
+            "padding:0;border:none;border-radius:4px;cursor:pointer;font-family:inherit;font-size:9px;line-height:12px;margin-left:4px;white-space:nowrap;flex:none;";
+        const linkCss = smallBtnCss + "background:#666;color:#fff;text-decoration:none;";
         p.innerHTML =
             '<div id="ldh_title" style="display:flex;flex-wrap:nowrap;gap:2px 4px;justify-content:space-between;align-items:center;cursor:move;height:20px;min-height:20px;flex:none;box-sizing:border-box;padding:4px 0 0 0;line-height:1.6;overflow:visible;">' +
             '<span style="font-weight:bold;font-size:9px;white-space:nowrap;flex-shrink:0;" title="LINUX DO 助手">⚡ 助手</span>' +
             '<span style="display:flex;align-items:center;white-space:nowrap;flex-shrink:0;">' +
 
             '<button id="ldh_invite" style="' + smallBtnCss + 'background:#1677ff;color:#fff;" title="查询未使用的待处理邀请；没有就直接创建，并复制完整链接">邀请</button>' +
-            '<button id="ldh_any" style="' + smallBtnCss + 'background:#666;color:#fff;" title="AnyRouter">Any</button>' +
+            '<a id="ldh_agent_link" href="' + AR.HOST + '/console" target="_blank" rel="noopener noreferrer" style="' + linkCss + '" title="AgentRouter 控制台">agent</a>' +
+            '<a id="ldh_ldc_link" href="' + CREDIT.HOST + '/home" target="_blank" rel="noopener noreferrer" style="' + linkCss + '" title="LINUX DO Credits 首页">LDC</a>' +
+            '<a id="ldh_any" href="' + ANY.HOST + '/dashboard?ar_task=ldh-dashboard" target="_blank" rel="noopener noreferrer" style="' + linkCss + '" title="AnyRouter 控制台">Any</a>' +
             '<span id="ldh_sync" style="cursor:pointer;font-size:9px;color:#8fe0b0;margin-left:6px;" title="同步等级进度">⟳同步</span>' +
             '<span id="ldh_min" style="cursor:pointer;margin-left:6px;font-size:12px;color:#ccc;">－</span>' +
             '</span>' +
@@ -4756,17 +5105,10 @@
         });
         document.getElementById("ldh_min").addEventListener("click", function () { toggleMin(); });
         document.getElementById("ldh_invite").addEventListener("click", function () { runInvite(this); });
-        document.getElementById("ldh_any").addEventListener("click", function () {
-
-            if (getNoOauth(me.username)) {
-                ldhToast(NO_OAUTH_MSG + "，AnyRouter 自动登录已停用；点击 Agent 可手动重试权限。", "error");
-                return;
-            }
-
-            if (anyTrustDeferred()) { ldhToast("AnyRouter 要求 TL2；升到 TL2 后再试。","info"); return; }
-            if (getAnyBan(me.username)) clearAnyBan(me.username);
-            anyState = "running"; render(); try { GM_openInTab(ANY.HOST + "/profile", {active:true,insert:true,setParent:true}); } catch (_) { window.open(ANY.HOST + "/profile","_blank","noopener"); }
-            setTimeout(function () { anyState = "idle"; render(); }, 3000);
+        document.getElementById("ldh_any").addEventListener("click", function (e) {
+            if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+            const user=normUser(me.username);
+            if (anyPanelOwner(user) && openAnyDashboardTab(user)) e.preventDefault();
         });
         enableDrag(p, document.getElementById("ldh_title"));
         restorePos(p);
