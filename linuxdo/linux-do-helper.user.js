@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LINUX DO 助手
 // @namespace    http://tampermonkey.net/
-// @version      1.4.10
+// @version      1.4.11
 // @description  论坛三模式 + 等级/积分 + 签到/邀请 + 私库账号/剪贴板登录 + hCaptcha 勾选与验证完成后自动提交
 // @author       cler1818
 // @homepageURL  https://github.com/cler1818/Note
@@ -3221,12 +3221,13 @@
             setAnyPanel(user,{state:"upload_pending"});
         }
     }
-    function anyBalanceSpan() {
+    function anyBalanceSpan(onlyBan=false) {
         const user=normUser(me.username);
         const owned=anyPanelOwner(user), receipt=owned && readAnyPanelCache("receipt",user);
         const row=owned && anyPanel.user===user && anyPanel.day===todayStr()?anyPanel:(receipt||{});
         const cached=owned && readAnyPanelCache("balance",user);
-        const banned=owned && getAnyBan(user), excluded=owned && (row.state==="excluded" || getNoOauth(user));
+        const banned=owned && (getAnyBan(user) || row.state==="account_banned"), excluded=owned && (row.state==="excluded" || getNoOauth(user));
+        if (onlyBan && !banned) return "";
         const balance=!banned && !excluded && !forumOnly() && cached && (!receipt?.uid || receipt.uid===cached.uid)
             ? cached.balance : null;
         const descriptions={confirmed:"已同步查询站 · 当前余额", collecting:"正在读取官网",
@@ -4450,7 +4451,11 @@
         const nameHtml = me.username ? '<span id="ldh_username" style="cursor:pointer;color:inherit;" title="点击更新全部账号信息并同步网站">' + esc(me.username) + "</span>" : '<span style="color:#ff8a8a;">' + esc(accountLabel()) + "</span>";
         const user = accountState==="authenticated" ? normUser(me.username) : "";
         const saved = user ? currentForumSuccess(user) : {};
-        const accountHtml = nameHtml + tlBadge() + ldcSpan(user,saved) + arSpan(user,saved) + anyBalanceSpan();
+        const youth = user && getNoOauth(user);
+        const sideHtml = youth
+            ? '<span style="color:#eac879;" title="'+esc(NO_OAUTH_MSG)+'">'+SP3+'青春版</span>' + anyBalanceSpan(true)
+            : arSpan(user,saved) + anyBalanceSpan();
+        const accountHtml = nameHtml + tlBadge() + ldcSpan(user,saved) + sideHtml;
         if (r1._ldhAccountHtml !== accountHtml) {
             r1.innerHTML = accountHtml;
             fitAccountRow(r1);
